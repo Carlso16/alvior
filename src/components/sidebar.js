@@ -1,6 +1,16 @@
 import logoUrl from "../assets/logo.png";
-import { addProject, editProject, removeProject, selectProject, setView, store } from "../state/store.js";
-import { esc } from "../utils/format.js";
+import {
+  addProject,
+  editProject,
+  openActiveTimerTask,
+  removeProject,
+  selectProject,
+  setView,
+  stopActiveTimer,
+  store,
+} from "../state/store.js";
+import { esc, fmtElapsed } from "../utils/format.js";
+import { icons } from "../utils/icons.js";
 import { openConfirmModal, openProjectModal } from "./modals.js";
 
 function toggleTheme() {
@@ -20,14 +30,14 @@ export function renderSidebar() {
       <span>Taskflow</span>
     </div>
     <div class="nav ${store.view === "mine" ? "on" : ""}" data-view="mine">
-      <span>👤</span><span class="nav-label">Mis tareas</span>
+      ${icons.user}<span class="nav-label">Mis tareas</span>
     </div>
     <div class="nav ${store.view === "stats" ? "on" : ""}" data-view="stats">
-      <span>📊</span><span class="nav-label">Análisis</span>
+      ${icons.chart}<span class="nav-label">Análisis</span>
     </div>
     <div class="sb-section">
       <h4>Proyectos</h4>
-      <button id="btn-new-project" class="sb-add" title="Nuevo proyecto">+</button>
+      <button id="btn-new-project" class="sb-add" title="Nuevo proyecto">${icons.plus}</button>
     </div>
     ${store.projects
       .map(
@@ -35,13 +45,25 @@ export function renderSidebar() {
       <div class="nav ${store.view === "project" && store.activeProjectId === p.id ? "on" : ""}" data-project-id="${p.id}">
         <i class="dot" style="background:${esc(p.color)}"></i>
         <span class="nav-label">${esc(p.name)}</span>
-        <button class="nav-act" data-edit-project="${p.id}" title="Editar proyecto">✎</button>
-        <button class="nav-act" data-del-project="${p.id}" title="Eliminar proyecto">✕</button>
+        <button class="nav-act" data-edit-project="${p.id}" title="Editar proyecto">${icons.edit}</button>
+        <button class="nav-act" data-del-project="${p.id}" title="Eliminar proyecto">${icons.close}</button>
       </div>`
       )
       .join("")}
     <div class="tools">
-      <button id="btn-theme" title="Cambiar tema">◐ Tema</button>
+      ${
+        store.activeTimer
+          ? `<div class="timer-pill">
+              <button type="button" id="sb-timer-open" class="timer-pill-main" title="${esc(store.activeTimer.task_title)}">
+                ${icons.clock}
+                <span class="timer-pill-title">${esc(store.activeTimer.task_title)}</span>
+                <span class="timer-pill-time" data-timer-elapsed>${fmtElapsed(store.activeTimer.started_at)}</span>
+              </button>
+              <button type="button" id="sb-timer-stop" class="timer-pill-stop" title="Parar timer">${icons.stop}</button>
+            </div>`
+          : ""
+      }
+      <button id="btn-theme" title="Cambiar tema">${icons.theme}<span>Tema</span></button>
     </div>
   `;
 
@@ -90,4 +112,13 @@ export function renderSidebar() {
   });
 
   el.querySelector("#btn-theme").addEventListener("click", toggleTheme);
+
+  const timerOpenBtn = el.querySelector("#sb-timer-open");
+  if (timerOpenBtn) {
+    timerOpenBtn.addEventListener("click", () => openActiveTimerTask());
+  }
+  const timerStopBtn = el.querySelector("#sb-timer-stop");
+  if (timerStopBtn) {
+    timerStopBtn.addEventListener("click", () => stopActiveTimer());
+  }
 }

@@ -69,6 +69,14 @@ const MIGRATIONS = [
       `CREATE INDEX IF NOT EXISTS idx_time_entries_date ON time_entries(date)`,
     ],
   },
+  {
+    version: 2,
+    statements: [
+      // Desplaza prioridades previas (1=Baja, 2=Media, 3=Alta) -> (2=Baja, 3=Media, 4=Alta)
+      // para incorporar 1=Muy baja y 5=Urgente sin alterar tareas existentes.
+      `UPDATE tasks SET priority = priority + 1 WHERE priority IN (1, 2, 3)`,
+    ],
+  },
 ];
 
 export async function runMigrations(db) {

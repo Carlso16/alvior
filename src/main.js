@@ -1,23 +1,42 @@
 import "./styles.css";
-import { renderAnalyticsPlaceholder, renderMinePlaceholder } from "./components/analytics.js";
+import { renderAnalyticsView } from "./components/analytics.js";
 import { renderSidebar } from "./components/sidebar.js";
 import { renderTaskDrawer } from "./components/task-drawer.js";
-import { renderProjectView } from "./components/task-list.js";
+import { renderMyTasksView, renderProjectView } from "./components/task-list.js";
 import { initStore, store, subscribe } from "./state/store.js";
+import { fmtElapsed } from "./utils/format.js";
+
+let timerTickId = null;
+
+function syncTimerTicker() {
+  if (store.activeTimer && !timerTickId) {
+    timerTickId = window.setInterval(() => {
+      if (!store.activeTimer) return;
+      const text = fmtElapsed(store.activeTimer.started_at);
+      document.querySelectorAll("[data-timer-elapsed]").forEach((el) => {
+        el.textContent = text;
+      });
+    }, 1000);
+  } else if (!store.activeTimer && timerTickId) {
+    window.clearInterval(timerTickId);
+    timerTickId = null;
+  }
+}
 
 function render() {
   renderSidebar();
   const main = document.getElementById("mn");
 
   if (store.view === "mine") {
-    renderMinePlaceholder(main);
+    renderMyTasksView(main);
   } else if (store.view === "stats") {
-    renderAnalyticsPlaceholder(main);
+    renderAnalyticsView(main);
   } else {
     renderProjectView(main);
   }
 
   renderTaskDrawer();
+  syncTimerTicker();
 }
 
 subscribe(render);

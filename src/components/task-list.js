@@ -1,23 +1,34 @@
-import { addProject, addTask, cycleTaskStatus, selectTask, store } from "../state/store.js";
-import { esc, PRIORITIES, STATUSES, today } from "../utils/format.js";
+import { addProject, addTask, cycleTaskStatus, selectTask, store, toggleTimer } from "../state/store.js";
+import { esc, fmtElapsed, fmtMinutes, STATUSES, today } from "../utils/format.js";
+import { icons, priorityIcon } from "../utils/icons.js";
 import { openProjectModal } from "./modals.js";
 
-function renderRow(task) {
+function renderRow(task, { showProject = false } = {}) {
   const isLate = Boolean(task.due_date && task.due_date < today() && task.status !== 3);
   const assignee = task.assignee_name || "—";
+  const isTimerRunning = store.activeTimer?.task_id === task.id;
 
   return `
     <div class="row ${task.status === 3 ? "is-done" : ""}" data-task-id="${task.id}">
       <span class="sd s${task.status}" data-cycle-task="${task.id}" title="Cambiar estado"></span>
       <span class="t">${esc(task.title)}</span>
-      ${task.priority ? `<span class="pr p${task.priority}">${PRIORITIES[task.priority]}</span>` : ""}
+      ${
+        showProject && task.project_name
+          ? `<span class="proj-chip"><i class="dot" style="background:${esc(task.project_color)}"></i><span>${esc(task.project_name)}</span></span>`
+          : ""
+      }
+      <button type="button" class="row-timer-btn ${isTimerRunning ? "is-running" : ""}" data-toggle-timer="${task.id}" title="${isTimerRunning ? "Parar timer" : "Iniciar timer"}">
+        ${icons.clock}${isTimerRunning ? `<span data-timer-elapsed>${fmtElapsed(store.activeTimer.started_at)}</span>` : ""}
+      </button>
+      ${priorityIcon(task.priority)}
       <span class="m ${isLate ? "late" : ""}">${esc(task.due_date || "")}</span>
+      ${task.total_minutes ? `<span class="m">${fmtMinutes(task.total_minutes)}</span>` : ""}
       <span class="av" title="${esc(assignee)}">${esc(assignee[0].toUpperCase())}</span>
     </div>
   `;
 }
 
-function renderGroups(tasks) {
+function renderGroups(tasks, { showProject = false, emptyText = "Aún no hay tareas en este proyecto." } = {}) {
   const html = STATUSES.map((label, idx) => {
     const status = idx + 1;
     const items = tasks.filter((t) => t.status === status);
@@ -26,13 +37,35 @@ function renderGroups(tasks) {
       <div class="grp">
         <p class="gh"><span class="sd s${status}"></span>${label} (${items.length})</p>
         <div class="grp-list">
-          ${items.map(renderRow).join("")}
+          ${items.map((t) => renderRow(t, { showProject })).join("")}
         </div>
       </div>
     `;
   }).join("");
 
-  return html || '<p class="m">Aún no hay tareas en este proyecto.</p>';
+  return html || `<p class="m">${esc(emptyText)}</p>`;
+}
+
+function bindTaskListEvents(container) {
+  container.querySelectorAll("[data-cycle-task]").forEach((dot) => {
+    dot.addEventListener("click", (e) => {
+      e.stopPropagation();
+      cycleTaskStatus(Number(dot.dataset.cycleTask));
+    });
+  });
+
+  container.querySelectorAll("[data-toggle-timer]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleTimer(Number(btn.dataset.toggleTimer));
+    });
+  });
+
+  container.querySelectorAll("[data-task-id]").forEach((row) => {
+    row.addEventListener("click", () => {
+      selectTask(Number(row.dataset.taskId));
+    });
+  });
 }
 
 export function renderProjectView(container) {
@@ -78,17 +111,23 @@ export function renderProjectView(container) {
     if (e.key === "Enter") submit();
   });
   container.querySelector("#new-task-btn").addEventListener("click", submit);
+  bindTaskListEvents(container);
+}
 
-  container.querySelectorAll("[data-cycle-task]").forEach((dot) => {
-    dot.addEventListener("click", (e) => {
-      e.stopPropagation();
-      cycleTaskStatus(Number(dot.dataset.cycleTask));
-    });
-  });
+export function renderMyTasksView(container) {
+  const openCount = store.tasks.filter((t) => t.status !== 3).length;
+  const totalMinutes = store.tasks.reduce((sum, t) => sum + (t.total_minutes || 0), 0);
 
-  container.querySelectorAll("[data-task-id]").forEach((row) => {
-    row.addEventListener("click", () => {
-      selectTask(Number(row.dataset.taskId));
-    });
-  });
+  container.innerHTML = `
+    <div class="page-head">
+      <h2>Mis tareas</h2>
+      <span class="m">${openCount} abiertas, ${fmtMinutes(totalMinutes)} registradas</span>
+    </div>
+    ${renderGroups(store.tasks, {
+      showProject: true,
+      emptyText: "No tienes tareas asignadas en ningún proyecto.",
+    })}
+  `;
+
+  bindTaskListEvents(container);
 }

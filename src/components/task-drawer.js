@@ -9,9 +9,20 @@ import {
   deleteComment,
   listAttachments,
   listComments,
+  listTimeEntries,
 } from "../db/client.js";
-import { addUser, patchTask, removeTask, selectTask, store } from "../state/store.js";
-import { esc, fmtBytes, PRIORITIES, STATUSES } from "../utils/format.js";
+import {
+  addUser,
+  logTime,
+  patchTask,
+  removeTask,
+  removeTimeEntry,
+  selectTask,
+  store,
+  toggleTimer,
+} from "../state/store.js";
+import { esc, fmtBytes, fmtElapsed, fmtMinutes, PRIORITIES, STATUSES } from "../utils/format.js";
+import { icons, priorityIcon } from "../utils/icons.js";
 
 let renderToken = 0;
 
@@ -67,10 +78,10 @@ function renderAttachmentsSection(container, taskId, attachments, reload) {
             (a) => `
           <div class="it att-row">
             <button type="button" class="att-open" data-open-att="${a.id}" title="Abrir archivo">
-              📎 <span>${esc(a.filename)}</span>
+              ${icons.clip} <span>${esc(a.filename)}</span>
             </button>
             <span class="m">${fmtBytes(a.size)}</span>
-            <button type="button" class="icon-btn" data-del-att="${a.id}" title="Eliminar adjunto">✕</button>
+            <button type="button" class="icon-btn" data-del-att="${a.id}" title="Eliminar adjunto">${icons.close}</button>
           </div>`
           )
           .join("");
@@ -108,7 +119,7 @@ function renderCommentsSection(container, taskId, comments, reload) {
           <div class="it comment-item">
             <div class="comment-head">
               <span><b>${esc(c.user_name || "Usuario")}</b> <span class="m">${esc(c.created_at.slice(0, 16).replace("T", " "))}</span></span>
-              <button type="button" class="icon-btn" data-del-comment="${c.id}" title="Eliminar comentario">✕</button>
+              <button type="button" class="icon-btn" data-del-comment="${c.id}" title="Eliminar comentario">${icons.close}</button>
             </div>
             <div class="comment-body">${esc(c.body)}</div>
           </div>`
@@ -119,6 +130,35 @@ function renderCommentsSection(container, taskId, comments, reload) {
     btn.addEventListener("click", async () => {
       await deleteComment(Number(btn.dataset.delComment));
       await reload();
+    });
+  });
+}
+
+function renderTimeSection(container, entries) {
+  const listEl = container.querySelector("#dr-time-entries");
+  if (!listEl) return;
+
+  listEl.innerHTML =
+    entries.length === 0
+      ? `<p class="m" style="margin:6px 0">Sin tiempo registrado</p>`
+      : entries
+          .map(
+            (e) => `
+          <div class="it time-row">
+            <span class="time-meta">
+              <span class="m">${esc(e.date)}</span>
+              <b>${esc(e.user_name || "Yo")}</b>
+              <span>${fmtMinutes(e.minutes)}</span>
+              ${e.note ? `<span class="m">${esc(e.note)}</span>` : ""}
+            </span>
+            <button type="button" class="icon-btn" data-del-time="${e.id}" title="Eliminar registro">${icons.close}</button>
+          </div>`
+          )
+          .join("");
+
+  listEl.querySelectorAll("[data-del-time]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await removeTimeEntry(Number(btn.dataset.delTime));
     });
   });
 }
@@ -135,14 +175,15 @@ export function renderTaskDrawer() {
 
   const token = ++renderToken;
   const project = store.projects.find((p) => p.id === task.project_id);
+  const isTimerRunning = store.activeTimer?.task_id === task.id;
   drawer.hidden = false;
 
   drawer.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center">
       <span class="m">${esc(project?.name || "")}</span>
-      <span>
-        <button id="dr-delete" title="Eliminar tarea">🗑</button>
-        <button id="dr-close" title="Cerrar">✕</button>
+      <span style="display:inline-flex;gap:6px">
+        <button id="dr-delete" class="icon-box" title="Eliminar tarea">${icons.trash}</button>
+        <button id="dr-close" class="icon-box" title="Cerrar">${icons.close}</button>
       </span>
     </div>
     <h3 id="dr-title" contenteditable="true">${esc(task.title)}</h3>
@@ -153,9 +194,12 @@ export function renderTaskDrawer() {
       </select>
 
       <label for="dr-priority">Prioridad</label>
-      <select id="dr-priority">
-        ${PRIORITIES.map((p, i) => `<option value="${i}" ${task.priority === i ? "selected" : ""}>${p}</option>`).join("")}
-      </select>
+      <div class="prio-select-wrap">
+        ${priorityIcon(task.priority)}
+        <select id="dr-priority" style="flex:1">
+          ${PRIORITIES.map((p, i) => `<option value="${i}" ${task.priority === i ? "selected" : ""}>${p}</option>`).join("")}
+        </select>
+      </div>
 
       <label for="dr-assignee">Asignado</label>
       <div style="display:flex;gap:6px">
@@ -170,6 +214,24 @@ export function renderTaskDrawer() {
       <input id="dr-due" type="date" value="${esc(task.due_date || "")}" />
     </div>
     <textarea id="dr-desc" rows="4" style="width:100%" placeholder="Descripción…">${esc(task.description)}</textarea>
+
+    <div class="sec sec-row">
+      <span>Tiempo · ${fmtMinutes(task.total_minutes)}</span>
+      ${
+        isTimerRunning
+          ? `<span class="timer-badge">${icons.clock}<span data-timer-elapsed>${fmtElapsed(store.activeTimer.started_at)}</span></span>`
+          : ""
+      }
+    </div>
+    <div class="add time-form">
+      <input id="dr-time-min" type="number" min="1" placeholder="min" style="width:74px;flex:none" />
+      <input id="dr-time-note" placeholder="Nota opcional…" />
+      <button type="button" id="dr-time-add" class="pri">Registrar</button>
+      <button type="button" id="dr-timer-btn" class="timer-btn ${isTimerRunning ? "timer-stop" : ""}">
+        ${isTimerRunning ? `${icons.stop}<span>Parar</span>` : `${icons.play}<span>Timer</span>`}
+      </button>
+    </div>
+    <div id="dr-time-entries"><p class="m">Cargando…</p></div>
 
     <div class="sec sec-row">
       <span>Archivos adjuntos</span>
@@ -227,14 +289,38 @@ export function renderTaskDrawer() {
   });
 
   const loadDetails = async () => {
-    const [attachments, comments] = await Promise.all([
+    const [timeEntries, attachments, comments] = await Promise.all([
+      listTimeEntries(task.id),
       listAttachments(task.id),
       listComments(task.id),
     ]);
     if (token !== renderToken) return;
+    renderTimeSection(drawer, timeEntries);
     renderAttachmentsSection(drawer, task.id, attachments, loadDetails);
     renderCommentsSection(drawer, task.id, comments, loadDetails);
   };
+
+  const minInput = drawer.querySelector("#dr-time-min");
+  const noteInput = drawer.querySelector("#dr-time-note");
+  const submitTime = async () => {
+    const mins = Number(minInput.value);
+    if (!mins || mins < 1) return;
+    const note = noteInput.value;
+    minInput.value = "";
+    noteInput.value = "";
+    await logTime(task.id, mins, note);
+  };
+  drawer.querySelector("#dr-time-add").addEventListener("click", submitTime);
+  minInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submitTime();
+  });
+  noteInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submitTime();
+  });
+
+  drawer.querySelector("#dr-timer-btn").addEventListener("click", async () => {
+    await toggleTimer(task.id, noteInput.value);
+  });
 
   drawer.querySelector("#dr-add-file").addEventListener("click", async () => {
     const errEl = drawer.querySelector("#dr-att-error");

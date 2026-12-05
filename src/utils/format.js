@@ -1,5 +1,5 @@
 export const STATUSES = ["Pendiente", "En curso", "Hecha"];
-export const PRIORITIES = ["Sin prioridad", "Baja", "Media", "Alta"];
+export const PRIORITIES = ["Sin prioridad", "Muy baja", "Baja", "Media", "Alta", "Urgente"];
 export const PROJECT_COLORS = [
   "#5b5bd6",
   "#30a46c",
@@ -28,4 +28,13 @@ export const fmtBytes = (bytes) => {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+export const fmtElapsed = (startedAt) => {
+  const secs = Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000));
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`;
 };

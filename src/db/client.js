@@ -57,7 +57,8 @@ export async function listTasksByProject(projectId) {
   return db.select(
     `SELECT t.id, t.project_id, t.title, t.description, t.status, t.priority,
             t.assignee_id, t.due_date, t.position, t.created_at,
-            u.name AS assignee_name
+            u.name AS assignee_name,
+            COALESCE((SELECT SUM(te.minutes) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
      FROM tasks t
      LEFT JOIN users u ON u.id = t.assignee_id
      WHERE t.project_id = $1
@@ -137,4 +138,173 @@ export async function addAttachment({ taskId, filename, path, size }) {
 export async function deleteAttachment(id) {
   const db = await getDb();
   await db.execute(`DELETE FROM attachments WHERE id = $1`, [id]);
+}
+
+export async function listTimeEntries(taskId) {
+  const db = await getDb();
+  return db.select(
+    `SELECT te.id, te.task_id, te.user_id, te.minutes, te.date, te.note, u.name AS user_name
+     FROM time_entries te
+     LEFT JOIN users u ON u.id = te.user_id
+     WHERE te.task_id = $1
+     ORDER BY te.date DESC, te.id DESC`,
+    [taskId]
+  );
+}
+
+export async function addTimeEntry({ taskId, userId = 1, minutes, date, note = "" }) {
+  const db = await getDb();
+  const res = await db.execute(
+    `INSERT INTO time_entries (task_id, user_id, minutes, date, note)
+     VALUES ($1, $2, $3, $4, $5)`,
+    [taskId, userId, minutes, date, note.trim()]
+  );
+  return res.lastInsertId;
+}
+
+export async function deleteTimeEntry(id) {
+  const db = await getDb();
+  await db.execute(`DELETE FROM time_entries WHERE id = $1`, [id]);
+}
+
+export async function getActiveTimer() {
+  const db = await getDb();
+  const rows = await db.select(
+    `SELECT a.task_id, a.user_id, a.started_at, t.title AS task_title, t.project_id
+     FROM active_timer a
+     JOIN tasks t ON t.id = a.task_id
+     WHERE a.id = 1`
+  );
+  return rows[0] ?? null;
+}
+
+export async function startActiveTimer(taskId, userId = 1) {
+  const db = await getDb();
+  const startedAt = new Date().toISOString();
+  await db.execute(
+    `INSERT OR REPLACE INTO active_timer (id, task_id, user_id, started_at)
+     VALUES (1, $1, $2, $3)`,
+    [taskId, userId, startedAt]
+  );
+  return getActiveTimer();
+}
+
+export async function clearActiveTimer() {
+  const db = await getDb();
+  await db.execute(`DELETE FROM active_timer WHERE id = 1`);
+}
+
+export async function listMyTasks(userId = 1) {
+  const db = await getDb();
+  return db.select(
+    `SELECT t.id, t.project_id, t.title, t.description, t.status, t.priority,
+            t.assignee_id, t.due_date, t.position, t.created_at,
+            u.name AS assignee_name,
+            p.name AS project_name,
+            p.color AS project_color,
+            COALESCE((SELECT SUM(te.minutes) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
+     FROM tasks t
+     JOIN projects p ON p.id = t.project_id
+     LEFT JOIN users u ON u.id = t.assignee_id
+     WHERE t.assignee_id = $1
+     ORDER BY t.status ASC, t.due_date IS NULL ASC, t.due_date ASC, t.id DESC`,
+    [userId]
+  );
+}
+
+export async function getAnalytics({ projectId = "all", dateFrom = "", dateTo = "" } = {}) {
+  const db = await getDb();
+  const hasProject = projectId !== "all" && projectId !== "" && projectId != null;
+  const pid = hasProject ? Number(projectId) : null;
+
+  // Condiciones dinamicas para consultas basadas en time_entries
+  const teWhere = [];
+  const teParams = [];
+  if (hasProject) {
+    teParams.push(pid);
+    teWhere.push(`t.project_id = $${teParams.length}`);
+  }
+  if (dateFrom) {
+    teParams.push(dateFrom);
+    teWhere.push(`te.date >= $${teParams.length}`);
+  }
+  if (dateTo) {
+    teParams.push(dateTo);
+    teWhere.push(`te.date <= $${teParams.length}`);
+  }
+  const teWhereSql = teWhere.length ? `WHERE ${teWhere.join(" AND ")}` : "";
+
+  // 1. Horas por proyecto (GROUP BY en SQL)
+  const projJoinConds = ["te.task_id = t.id"];
+  const projParams = [];
+  if (dateFrom) {
+    projParams.push(dateFrom);
+    projJoinConds.push(`te.date >= $${projParams.length}`);
+  }
+  if (dateTo) {
+    projParams.push(dateTo);
+    projJoinConds.push(`te.date <= $${projParams.length}`);
+  }
+  let projWhereSql = "";
+  if (hasProject) {
+    projParams.push(pid);
+    projWhereSql = `WHERE p.id = $${projParams.length}`;
+  }
+
+  const byProjectPromise = db.select(
+    `SELECT p.id, p.name, p.color, COALESCE(SUM(te.minutes), 0) AS minutes
+     FROM projects p
+     LEFT JOIN tasks t ON t.project_id = p.id
+     LEFT JOIN time_entries te ON ${projJoinConds.join(" AND ")}
+     ${projWhereSql}
+     GROUP BY p.id, p.name, p.color
+     ORDER BY minutes DESC, p.name ASC`,
+    projParams
+  );
+
+  // 2. Horas por persona (GROUP BY en SQL)
+  const byUserPromise = db.select(
+    `SELECT COALESCE(u.name, 'Sin asignar') AS name, SUM(te.minutes) AS minutes
+     FROM time_entries te
+     JOIN tasks t ON t.id = te.task_id
+     LEFT JOIN users u ON u.id = te.user_id
+     ${teWhereSql}
+     GROUP BY te.user_id, u.name
+     ORDER BY minutes DESC, name ASC`,
+    teParams
+  );
+
+  // 3. Tareas por estado (GROUP BY en SQL)
+  const statusParams = hasProject ? [pid] : [];
+  const statusWhereSql = hasProject ? "WHERE project_id = $1" : "";
+  const byStatusPromise = db.select(
+    `SELECT status, COUNT(*) AS count
+     FROM tasks
+     ${statusWhereSql}
+     GROUP BY status
+     ORDER BY status ASC`,
+    statusParams
+  );
+
+  // 4. Tareas con mas tiempo (GROUP BY en SQL)
+  const topTasksPromise = db.select(
+    `SELECT t.id, t.title, p.name AS project_name, p.color AS project_color, SUM(te.minutes) AS minutes
+     FROM time_entries te
+     JOIN tasks t ON t.id = te.task_id
+     JOIN projects p ON p.id = t.project_id
+     ${teWhereSql}
+     GROUP BY t.id, t.title, p.name, p.color
+     ORDER BY minutes DESC, t.id DESC
+     LIMIT 8`,
+    teParams
+  );
+
+  const [byProject, byUser, byStatus, topTasks] = await Promise.all([
+    byProjectPromise,
+    byUserPromise,
+    byStatusPromise,
+    topTasksPromise,
+  ]);
+
+  return { byProject, byUser, byStatus, topTasks };
 }
