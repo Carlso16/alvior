@@ -87,3 +87,54 @@ export async function deleteTask(id) {
   const db = await getDb();
   await db.execute(`DELETE FROM tasks WHERE id = $1`, [id]);
 }
+
+export async function listComments(taskId) {
+  const db = await getDb();
+  return db.select(
+    `SELECT c.id, c.task_id, c.user_id, c.body, c.created_at, u.name AS user_name
+     FROM comments c
+     LEFT JOIN users u ON u.id = c.user_id
+     WHERE c.task_id = $1
+     ORDER BY c.id ASC`,
+    [taskId]
+  );
+}
+
+export async function addComment(taskId, body, userId = 1) {
+  const db = await getDb();
+  const res = await db.execute(
+    `INSERT INTO comments (task_id, user_id, body) VALUES ($1, $2, $3)`,
+    [taskId, userId, body.trim()]
+  );
+  return res.lastInsertId;
+}
+
+export async function deleteComment(id) {
+  const db = await getDb();
+  await db.execute(`DELETE FROM comments WHERE id = $1`, [id]);
+}
+
+export async function listAttachments(taskId) {
+  const db = await getDb();
+  return db.select(
+    `SELECT id, task_id, filename, path, size, created_at
+     FROM attachments
+     WHERE task_id = $1
+     ORDER BY id DESC`,
+    [taskId]
+  );
+}
+
+export async function addAttachment({ taskId, filename, path, size }) {
+  const db = await getDb();
+  const res = await db.execute(
+    `INSERT INTO attachments (task_id, filename, path, size) VALUES ($1, $2, $3, $4)`,
+    [taskId, filename, path, size]
+  );
+  return res.lastInsertId;
+}
+
+export async function deleteAttachment(id) {
+  const db = await getDb();
+  await db.execute(`DELETE FROM attachments WHERE id = $1`, [id]);
+}

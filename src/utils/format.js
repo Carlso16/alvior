@@ -22,3 +22,10 @@ export const fmtMinutes = (m) => {
 };
 
 export const today = () => new Date().toISOString().slice(0, 10);
+
+export const fmtBytes = (bytes) => {
+  if (!bytes) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};

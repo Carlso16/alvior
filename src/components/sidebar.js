@@ -1,3 +1,4 @@
+import logoUrl from "../assets/logo.png";
 import { addProject, editProject, removeProject, selectProject, setView, store } from "../state/store.js";
 import { esc } from "../utils/format.js";
 import { openConfirmModal, openProjectModal } from "./modals.js";
@@ -14,6 +15,10 @@ export function renderSidebar() {
   const el = document.getElementById("sb");
 
   el.innerHTML = `
+    <div class="brand">
+      <img class="brand-mark" src="${logoUrl}" alt="" width="24" height="24" />
+      <span>Taskflow</span>
+    </div>
     <div class="nav ${store.view === "mine" ? "on" : ""}" data-view="mine">
       <span>👤</span><span class="nav-label">Mis tareas</span>
     </div>

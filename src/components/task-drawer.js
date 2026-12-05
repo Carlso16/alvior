@@ -1,5 +1,127 @@
+import { appDataDir, join } from "@tauri-apps/api/path";
+import { open } from "@tauri-apps/plugin-dialog";
+import { BaseDirectory, copyFile, exists, mkdir, remove, stat } from "@tauri-apps/plugin-fs";
+import { openPath } from "@tauri-apps/plugin-opener";
+import {
+  addAttachment,
+  addComment,
+  deleteAttachment,
+  deleteComment,
+  listAttachments,
+  listComments,
+} from "../db/client.js";
 import { addUser, patchTask, removeTask, selectTask, store } from "../state/store.js";
-import { esc, PRIORITIES, STATUSES } from "../utils/format.js";
+import { esc, fmtBytes, PRIORITIES, STATUSES } from "../utils/format.js";
+
+let renderToken = 0;
+
+function baseName(filePath) {
+  return String(filePath).split(/[\\/]/).pop() || "archivo";
+}
+
+async function resolveUniqueRelPath(taskId, filename) {
+  const dir = `files/${taskId}`;
+  let candidate = `${dir}/${filename}`;
+  if (!(await exists(candidate, { baseDir: BaseDirectory.AppData }))) {
+    return { relPath: candidate, finalName: filename };
+  }
+  const dotIdx = filename.lastIndexOf(".");
+  const stem = dotIdx > 0 ? filename.slice(0, dotIdx) : filename;
+  const ext = dotIdx > 0 ? filename.slice(dotIdx) : "";
+  const stamped = `${stem}-${Date.now()}${ext}`;
+  return { relPath: `${dir}/${stamped}`, finalName: stamped };
+}
+
+async function attachFiles(taskId, onDone) {
+  const selected = await open({ multiple: true });
+  if (!selected) return;
+  const paths = Array.isArray(selected) ? selected : [selected];
+  if (paths.length === 0) return;
+
+  await mkdir(`files/${taskId}`, { baseDir: BaseDirectory.AppData, recursive: true });
+
+  for (const srcPath of paths) {
+    const rawName = baseName(srcPath);
+    const { relPath, finalName } = await resolveUniqueRelPath(taskId, rawName);
+    await copyFile(srcPath, relPath, { toPathBaseDir: BaseDirectory.AppData });
+    const info = await stat(relPath, { baseDir: BaseDirectory.AppData });
+    await addAttachment({
+      taskId,
+      filename: finalName,
+      path: relPath,
+      size: info.size ?? 0,
+    });
+  }
+  await onDone();
+}
+
+function renderAttachmentsSection(container, taskId, attachments, reload) {
+  const listEl = container.querySelector("#dr-attachments");
+  if (!listEl) return;
+
+  listEl.innerHTML =
+    attachments.length === 0
+      ? `<p class="m" style="margin:6px 0">Sin archivos adjuntos</p>`
+      : attachments
+          .map(
+            (a) => `
+          <div class="it att-row">
+            <button type="button" class="att-open" data-open-att="${a.id}" title="Abrir archivo">
+              📎 <span>${esc(a.filename)}</span>
+            </button>
+            <span class="m">${fmtBytes(a.size)}</span>
+            <button type="button" class="icon-btn" data-del-att="${a.id}" title="Eliminar adjunto">✕</button>
+          </div>`
+          )
+          .join("");
+
+  listEl.querySelectorAll("[data-open-att]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const att = attachments.find((a) => a.id === Number(btn.dataset.openAtt));
+      if (!att) return;
+      const fullPath = await join(await appDataDir(), att.path);
+      await openPath(fullPath);
+    });
+  });
+
+  listEl.querySelectorAll("[data-del-att]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const att = attachments.find((a) => a.id === Number(btn.dataset.delAtt));
+      if (!att) return;
+      await remove(att.path, { baseDir: BaseDirectory.AppData }).catch(() => {});
+      await deleteAttachment(att.id);
+      await reload();
+    });
+  });
+}
+
+function renderCommentsSection(container, taskId, comments, reload) {
+  const listEl = container.querySelector("#dr-comments");
+  if (!listEl) return;
+
+  listEl.innerHTML =
+    comments.length === 0
+      ? `<p class="m" style="margin:6px 0">Sin comentarios</p>`
+      : comments
+          .map(
+            (c) => `
+          <div class="it comment-item">
+            <div class="comment-head">
+              <span><b>${esc(c.user_name || "Usuario")}</b> <span class="m">${esc(c.created_at.slice(0, 16).replace("T", " "))}</span></span>
+              <button type="button" class="icon-btn" data-del-comment="${c.id}" title="Eliminar comentario">✕</button>
+            </div>
+            <div class="comment-body">${esc(c.body)}</div>
+          </div>`
+          )
+          .join("");
+
+  listEl.querySelectorAll("[data-del-comment]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      await deleteComment(Number(btn.dataset.delComment));
+      await reload();
+    });
+  });
+}
 
 export function renderTaskDrawer() {
   const drawer = document.getElementById("dr");
@@ -11,6 +133,7 @@ export function renderTaskDrawer() {
     return;
   }
 
+  const token = ++renderToken;
   const project = store.projects.find((p) => p.id === task.project_id);
   drawer.hidden = false;
 
@@ -47,8 +170,20 @@ export function renderTaskDrawer() {
       <input id="dr-due" type="date" value="${esc(task.due_date || "")}" />
     </div>
     <textarea id="dr-desc" rows="4" style="width:100%" placeholder="Descripción…">${esc(task.description)}</textarea>
-    <div class="sec">Comentarios y archivos</div>
-    <p class="m">Disponible en la Fase 2.</p>
+
+    <div class="sec sec-row">
+      <span>Archivos adjuntos</span>
+      <button type="button" id="dr-add-file">+ Añadir archivo</button>
+    </div>
+    <div id="dr-att-error" class="m late" hidden></div>
+    <div id="dr-attachments"><p class="m">Cargando…</p></div>
+
+    <div class="sec">Comentarios</div>
+    <div class="add" style="margin:8px 0">
+      <input id="dr-comment-input" placeholder="Escribe un comentario…" />
+      <button type="button" id="dr-comment-send" class="pri">Enviar</button>
+    </div>
+    <div id="dr-comments"><p class="m">Cargando…</p></div>
   `;
 
   drawer.querySelector("#dr-close").addEventListener("click", () => selectTask(null));
@@ -89,5 +224,45 @@ export function renderTaskDrawer() {
     if (!name || !name.trim()) return;
     const newId = await addUser(name);
     await patchTask(task.id, "assignee_id", newId);
+  });
+
+  const loadDetails = async () => {
+    const [attachments, comments] = await Promise.all([
+      listAttachments(task.id),
+      listComments(task.id),
+    ]);
+    if (token !== renderToken) return;
+    renderAttachmentsSection(drawer, task.id, attachments, loadDetails);
+    renderCommentsSection(drawer, task.id, comments, loadDetails);
+  };
+
+  drawer.querySelector("#dr-add-file").addEventListener("click", async () => {
+    const errEl = drawer.querySelector("#dr-att-error");
+    errEl.hidden = true;
+    try {
+      await attachFiles(task.id, loadDetails);
+    } catch (err) {
+      errEl.textContent = `No se pudo adjuntar: ${String(err)}`;
+      errEl.hidden = false;
+    }
+  });
+
+  const commentInput = drawer.querySelector("#dr-comment-input");
+  const submitComment = async () => {
+    const body = commentInput.value.trim();
+    if (!body) return;
+    commentInput.value = "";
+    await addComment(task.id, body, 1);
+    await loadDetails();
+    commentInput.focus();
+  };
+
+  drawer.querySelector("#dr-comment-send").addEventListener("click", submitComment);
+  commentInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submitComment();
+  });
+
+  loadDetails().catch((err) => {
+    console.error("Error cargando detalles de tarea:", err);
   });
 }

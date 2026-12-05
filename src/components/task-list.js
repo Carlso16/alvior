@@ -7,7 +7,7 @@ function renderRow(task) {
   const assignee = task.assignee_name || "—";
 
   return `
-    <div class="row" data-task-id="${task.id}">
+    <div class="row ${task.status === 3 ? "is-done" : ""}" data-task-id="${task.id}">
       <span class="sd s${task.status}" data-cycle-task="${task.id}" title="Cambiar estado"></span>
       <span class="t">${esc(task.title)}</span>
       ${task.priority ? `<span class="pr p${task.priority}">${PRIORITIES[task.priority]}</span>` : ""}
@@ -24,13 +24,15 @@ function renderGroups(tasks) {
     if (items.length === 0) return "";
     return `
       <div class="grp">
-        <p class="gh"><span class="sd s${status}"></span>${label} · ${items.length}</p>
-        ${items.map(renderRow).join("")}
+        <p class="gh"><span class="sd s${status}"></span>${label} (${items.length})</p>
+        <div class="grp-list">
+          ${items.map(renderRow).join("")}
+        </div>
       </div>
     `;
   }).join("");
 
-  return html || '<p class="m">Sin tareas</p>';
+  return html || '<p class="m">Aún no hay tareas en este proyecto.</p>';
 }
 
 export function renderProjectView(container) {
