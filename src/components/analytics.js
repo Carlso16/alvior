@@ -1,6 +1,7 @@
 import { getAnalytics } from "../db/client.js";
 import { setAnalyticsFilter, store } from "../state/store.js";
 import { esc, fmtMinutes, STATUSES, today } from "../utils/format.js";
+import { icons } from "../utils/icons.js";
 
 let analyticsToken = 0;
 
@@ -13,6 +14,81 @@ function daysAgo(n) {
 function firstOfMonth() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+}
+
+function resolveScopeTrigger(scope) {
+  if (scope.startsWith("folder:")) {
+    const id = Number(scope.slice(7));
+    const folder = store.folders.find((f) => f.id === id);
+    if (folder) {
+      return `<span class="folder-ic" style="color:${esc(folder.color || "#64748b")}">${icons.folder}</span><span>${esc(folder.name)}</span>`;
+    }
+  } else if (scope.startsWith("project:")) {
+    const id = Number(scope.slice(8));
+    const proj = store.projects.find((p) => p.id === id);
+    if (proj) {
+      return `<i class="dot" style="background:${esc(proj.color)}"></i><span>${esc(proj.name)}</span>`;
+    }
+  }
+  return `<span>Todos los proyectos</span>`;
+}
+
+function renderScopeTreeMenu(currentScope) {
+  const rootProjects = store.projects.filter((p) => !p.folder_id);
+
+  const folderItems = store.folders
+    .map((f) => {
+      const children = store.projects.filter((p) => p.folder_id === f.id);
+      const fVal = `folder:${f.id}`;
+      return `
+        <div class="tree-group">
+          <button type="button" class="tree-opt tree-folder ${currentScope === fVal ? "is-selected" : ""}" data-scope-opt="${fVal}">
+            <span class="folder-ic" style="color:${esc(f.color || "#64748b")}">${icons.folder}</span>
+            <span class="tree-label">${esc(f.name)}</span>
+            <span class="tree-meta">${children.length}</span>
+          </button>
+          ${
+            children.length > 0
+              ? `<div class="tree-branch">
+                  ${children
+                    .map((p) => {
+                      const pVal = `project:${p.id}`;
+                      return `
+                        <button type="button" class="tree-opt ${currentScope === pVal ? "is-selected" : ""}" data-scope-opt="${pVal}">
+                          <i class="dot" style="background:${esc(p.color)}"></i>
+                          <span class="tree-label">${esc(p.name)}</span>
+                        </button>
+                      `;
+                    })
+                    .join("")}
+                </div>`
+              : ""
+          }
+        </div>
+      `;
+    })
+    .join("");
+
+  const rootItems = rootProjects
+    .map((p) => {
+      const pVal = `project:${p.id}`;
+      return `
+        <button type="button" class="tree-opt ${currentScope === pVal ? "is-selected" : ""}" data-scope-opt="${pVal}">
+          <i class="dot" style="background:${esc(p.color)}"></i>
+          <span class="tree-label">${esc(p.name)}</span>
+        </button>
+      `;
+    })
+    .join("");
+
+  return `
+    <button type="button" class="tree-opt ${currentScope === "all" ? "is-selected" : ""}" data-scope-opt="all">
+      <span class="tree-label">Todos los proyectos</span>
+    </button>
+    ${folderItems || rootItems ? `<div class="tree-sep"></div>` : ""}
+    ${folderItems}
+    ${rootItems}
+  `;
 }
 
 function renderBars(rows, { emptyText = "Sin datos en este periodo", defaultColor = "var(--ac)" } = {}) {
@@ -74,19 +150,22 @@ function renderStatusBreakdown(byStatus) {
 
 export function renderAnalyticsView(container) {
   const token = ++analyticsToken;
-  const { projectId, dateFrom, dateTo } = store.analyticsFilter;
+  const { scope, dateFrom, dateTo } = store.analyticsFilter;
 
   container.innerHTML = `
     <div class="page-head">
       <h2>Análisis</h2>
     </div>
     <div class="filter-bar">
-      <select id="an-project" aria-label="Filtrar por proyecto">
-        <option value="all" ${projectId === "all" ? "selected" : ""}>Todos los proyectos</option>
-        ${store.projects
-          .map((p) => `<option value="${p.id}" ${String(projectId) === String(p.id) ? "selected" : ""}>${esc(p.name)}</option>`)
-          .join("")}
-      </select>
+      <div class="tree-select" id="an-scope-wrap">
+        <button type="button" id="an-scope-trigger" class="tree-trigger" aria-haspopup="listbox" aria-expanded="false">
+          <span class="tree-trigger-val">${resolveScopeTrigger(scope)}</span>
+          <span class="tree-caret">${icons.chevron}</span>
+        </button>
+        <div id="an-scope-menu" class="tree-menu" role="listbox" hidden>
+          ${renderScopeTreeMenu(scope)}
+        </div>
+      </div>
       <label class="date-field">
         <span class="m">Desde</span>
         <input id="an-from" type="date" value="${esc(dateFrom)}" />
@@ -105,9 +184,45 @@ export function renderAnalyticsView(container) {
     <div id="an-content"><p class="m">Cargando datos…</p></div>
   `;
 
-  container.querySelector("#an-project").addEventListener("change", (e) => {
-    setAnalyticsFilter({ projectId: e.target.value });
+  const wrap = container.querySelector("#an-scope-wrap");
+  const trigger = container.querySelector("#an-scope-trigger");
+  const menu = container.querySelector("#an-scope-menu");
+
+  const closeMenu = () => {
+    menu.hidden = true;
+    trigger.setAttribute("aria-expanded", "false");
+    document.removeEventListener("click", onOutsideClick);
+    document.removeEventListener("keydown", onEsc);
+  };
+
+  const onOutsideClick = (e) => {
+    if (!wrap.contains(e.target)) closeMenu();
+  };
+
+  const onEsc = (e) => {
+    if (e.key === "Escape") closeMenu();
+  };
+
+  trigger.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const opening = menu.hidden;
+    menu.hidden = !opening;
+    trigger.setAttribute("aria-expanded", String(opening));
+    if (opening) {
+      document.addEventListener("click", onOutsideClick);
+      document.addEventListener("keydown", onEsc);
+    } else {
+      closeMenu();
+    }
   });
+
+  menu.querySelectorAll("[data-scope-opt]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      closeMenu();
+      setAnalyticsFilter({ scope: btn.dataset.scopeOpt });
+    });
+  });
+
   container.querySelector("#an-from").addEventListener("change", (e) => {
     setAnalyticsFilter({ dateFrom: e.target.value });
   });
@@ -125,7 +240,7 @@ export function renderAnalyticsView(container) {
     });
   });
 
-  getAnalytics({ projectId, dateFrom, dateTo })
+  getAnalytics({ scope, dateFrom, dateTo })
     .then(({ byProject, byUser, byStatus, topTasks }) => {
       if (token !== analyticsToken) return;
       const content = container.querySelector("#an-content");

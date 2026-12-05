@@ -77,6 +77,24 @@ const MIGRATIONS = [
       `UPDATE tasks SET priority = priority + 1 WHERE priority IN (1, 2, 3)`,
     ],
   },
+  {
+    version: 3,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS folders (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      )`,
+      `ALTER TABLE projects ADD COLUMN folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL`,
+      `CREATE INDEX IF NOT EXISTS idx_projects_folder_id ON projects(folder_id)`,
+    ],
+  },
+  {
+    version: 4,
+    statements: [
+      `ALTER TABLE folders ADD COLUMN color TEXT NOT NULL DEFAULT '#64748b'`,
+    ],
+  },
 ];
 
 export async function runMigrations(db) {

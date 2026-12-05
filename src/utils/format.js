@@ -23,6 +23,36 @@ export const fmtMinutes = (m) => {
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
+export function dueCountdown(dueDate, status) {
+  if (!dueDate) return null;
+  const [y, m, d] = dueDate.split("-").map(Number);
+  if (!y || !m || !d) return null;
+
+  const now = new Date();
+  const todayUtc = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const dueUtc = Date.UTC(y, m - 1, d);
+  const diff = Math.round((dueUtc - todayUtc) / 86400000);
+
+  let text;
+  if (diff < 0) {
+    const abs = Math.abs(diff);
+    text = abs === 1 ? "Hace 1 día" : `Hace ${abs} días`;
+  } else if (diff === 0) {
+    text = "Hoy";
+  } else if (diff === 1) {
+    text = "Queda 1 día";
+  } else {
+    text = `Quedan ${diff} días`;
+  }
+
+  let tone = "due-ok";
+  if (status === 3) tone = "due-done";
+  else if (diff < 0) tone = "due-late";
+  else if (diff <= 3) tone = "due-soon";
+
+  return { text, tone, diff };
+}
+
 export const fmtBytes = (bytes) => {
   if (!bytes) return "0 B";
   if (bytes < 1024) return `${bytes} B`;

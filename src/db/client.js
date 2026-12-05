@@ -20,6 +20,22 @@ export function getDb() {
   return dbPromise;
 }
 
+export async function closeDb() {
+  if (!dbPromise) return;
+  try {
+    const db = await dbPromise;
+    await db.close();
+  } finally {
+    dbPromise = null;
+  }
+}
+
+export async function vacuumInto(filePath) {
+  const db = await getDb();
+  const escaped = String(filePath).replace(/'/g, "''");
+  await db.execute(`VACUUM INTO '${escaped}'`);
+}
+
 export async function listUsers() {
   const db = await getDb();
   return db.select(`SELECT id, name FROM users ORDER BY CASE WHEN id = 1 THEN 0 ELSE 1 END, name ASC`);
@@ -31,20 +47,60 @@ export async function createUser(name) {
   return res.lastInsertId;
 }
 
-export async function listProjects() {
+export async function deleteUser(id) {
+  if (Number(id) === 1) {
+    throw new Error('El usuario principal "Yo" no se puede eliminar.');
+  }
   const db = await getDb();
-  return db.select(`SELECT id, name, color, created_at FROM projects ORDER BY id ASC`);
+  await db.execute(`DELETE FROM users WHERE id = $1`, [id]);
 }
 
-export async function createProject(name, color) {
+export async function listFolders() {
   const db = await getDb();
-  const res = await db.execute(`INSERT INTO projects (name, color) VALUES ($1, $2)`, [name.trim(), color]);
+  return db.select(`SELECT id, name, color, created_at FROM folders ORDER BY name ASC, id ASC`);
+}
+
+export async function createFolder(name, color = "#64748b") {
+  const db = await getDb();
+  const res = await db.execute(`INSERT INTO folders (name, color) VALUES ($1, $2)`, [name.trim(), color]);
   return res.lastInsertId;
 }
 
-export async function updateProject(id, { name, color }) {
+export async function updateFolder(id, { name, color }) {
   const db = await getDb();
-  await db.execute(`UPDATE projects SET name = $1, color = $2 WHERE id = $3`, [name.trim(), color, id]);
+  await db.execute(`UPDATE folders SET name = $1, color = $2 WHERE id = $3`, [name.trim(), color, id]);
+}
+
+export async function deleteFolder(id) {
+  const db = await getDb();
+  await db.execute(`DELETE FROM folders WHERE id = $1`, [id]);
+}
+
+export async function listProjects() {
+  const db = await getDb();
+  return db.select(`SELECT id, name, color, folder_id, created_at FROM projects ORDER BY id ASC`);
+}
+
+export async function createProject(name, color, folderId = null) {
+  const db = await getDb();
+  const res = await db.execute(
+    `INSERT INTO projects (name, color, folder_id) VALUES ($1, $2, $3)`,
+    [name.trim(), color, folderId ?? null]
+  );
+  return res.lastInsertId;
+}
+
+export async function updateProject(id, { name, color, folderId = null }) {
+  const db = await getDb();
+  await db.execute(
+    `UPDATE projects SET name = $1, color = $2, folder_id = $3 WHERE id = $4`,
+    [name.trim(), color, folderId ?? null, id]
+  );
+}
+
+export async function moveProjectToFolder(id, folderId = null) {
+  const db = await getDb();
+  await db.execute(`UPDATE projects SET folder_id = $1 WHERE id = $2`, [folderId ?? null, id]);
 }
 
 export async function deleteProject(id) {
@@ -212,17 +268,28 @@ export async function listMyTasks(userId = 1) {
   );
 }
 
-export async function getAnalytics({ projectId = "all", dateFrom = "", dateTo = "" } = {}) {
+export async function getAnalytics({ scope = "all", dateFrom = "", dateTo = "" } = {}) {
   const db = await getDb();
-  const hasProject = projectId !== "all" && projectId !== "" && projectId != null;
-  const pid = hasProject ? Number(projectId) : null;
+  let filterType = "all"; // "all" | "project" | "folder"
+  let filterId = null;
 
-  // Condiciones dinamicas para consultas basadas en time_entries
+  if (typeof scope === "string" && scope.startsWith("project:")) {
+    filterType = "project";
+    filterId = Number(scope.slice(8));
+  } else if (typeof scope === "string" && scope.startsWith("folder:")) {
+    filterType = "folder";
+    filterId = Number(scope.slice(7));
+  }
+
+  // Condiciones dinamicas para consultas basadas en time_entries + tasks + projects
   const teWhere = [];
   const teParams = [];
-  if (hasProject) {
-    teParams.push(pid);
+  if (filterType === "project") {
+    teParams.push(filterId);
     teWhere.push(`t.project_id = $${teParams.length}`);
+  } else if (filterType === "folder") {
+    teParams.push(filterId);
+    teWhere.push(`p.folder_id = $${teParams.length}`);
   }
   if (dateFrom) {
     teParams.push(dateFrom);
@@ -246,9 +313,12 @@ export async function getAnalytics({ projectId = "all", dateFrom = "", dateTo = 
     projJoinConds.push(`te.date <= $${projParams.length}`);
   }
   let projWhereSql = "";
-  if (hasProject) {
-    projParams.push(pid);
+  if (filterType === "project") {
+    projParams.push(filterId);
     projWhereSql = `WHERE p.id = $${projParams.length}`;
+  } else if (filterType === "folder") {
+    projParams.push(filterId);
+    projWhereSql = `WHERE p.folder_id = $${projParams.length}`;
   }
 
   const byProjectPromise = db.select(
@@ -267,6 +337,7 @@ export async function getAnalytics({ projectId = "all", dateFrom = "", dateTo = 
     `SELECT COALESCE(u.name, 'Sin asignar') AS name, SUM(te.minutes) AS minutes
      FROM time_entries te
      JOIN tasks t ON t.id = te.task_id
+     JOIN projects p ON p.id = t.project_id
      LEFT JOIN users u ON u.id = te.user_id
      ${teWhereSql}
      GROUP BY te.user_id, u.name
@@ -275,14 +346,20 @@ export async function getAnalytics({ projectId = "all", dateFrom = "", dateTo = 
   );
 
   // 3. Tareas por estado (GROUP BY en SQL)
-  const statusParams = hasProject ? [pid] : [];
-  const statusWhereSql = hasProject ? "WHERE project_id = $1" : "";
+  const statusParams = filterType === "all" ? [] : [filterId];
+  const statusWhereSql =
+    filterType === "project"
+      ? "WHERE t.project_id = $1"
+      : filterType === "folder"
+        ? "WHERE p.folder_id = $1"
+        : "";
   const byStatusPromise = db.select(
-    `SELECT status, COUNT(*) AS count
-     FROM tasks
+    `SELECT t.status, COUNT(*) AS count
+     FROM tasks t
+     JOIN projects p ON p.id = t.project_id
      ${statusWhereSql}
-     GROUP BY status
-     ORDER BY status ASC`,
+     GROUP BY t.status
+     ORDER BY t.status ASC`,
     statusParams
   );
 

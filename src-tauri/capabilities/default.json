@@ -12,10 +12,17 @@
     "sql:allow-close",
     "dialog:default",
     "opener:default",
-    "opener:allow-open-path",
+    {
+      "identifier": "opener:allow-open-path",
+      "allow": [
+        { "path": "$APPDATA/**" }
+      ]
+    },
     "fs:default",
     "fs:allow-appdata-read-recursive",
     "fs:allow-appdata-write-recursive",
+    "fs:allow-read-file",
+    "fs:allow-write-file",
     "fs:allow-mkdir",
     "fs:allow-copy-file",
     "fs:allow-remove",

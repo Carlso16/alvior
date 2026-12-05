@@ -1,18 +1,24 @@
 import {
   addTimeEntry,
   clearActiveTimer,
+  createFolder,
   createProject,
   createTask,
   createUser,
+  deleteFolder,
   deleteProject,
   deleteTask,
   deleteTimeEntry,
+  deleteUser,
   getActiveTimer,
+  listFolders,
   listMyTasks,
   listProjects,
   listTasksByProject,
   listUsers,
+  moveProjectToFolder,
   startActiveTimer,
+  updateFolder,
   updateProject,
   updateTaskField,
 } from "../db/client.js";
@@ -22,12 +28,14 @@ export const store = {
   view: "project", // "project" | "mine" | "stats"
   activeProjectId: null,
   selectedTaskId: null,
+  folders: [],
+  collapsedFolders: new Set(),
   projects: [],
   users: [],
   tasks: [],
   activeTimer: null,
   analyticsFilter: {
-    projectId: "all",
+    scope: "all", // "all" | "folder:<id>" | "project:<id>"
     dateFrom: "",
     dateTo: "",
   },
@@ -54,11 +62,13 @@ async function refreshCurrentTasks() {
 }
 
 export async function initStore() {
-  const [projects, users, activeTimer] = await Promise.all([
+  const [folders, projects, users, activeTimer] = await Promise.all([
+    listFolders(),
     listProjects(),
     listUsers(),
     getActiveTimer(),
   ]);
+  store.folders = folders;
   store.projects = projects;
   store.users = users;
   store.activeTimer = activeTimer;
@@ -105,9 +115,43 @@ export async function openActiveTimerTask() {
   notify();
 }
 
-export async function addProject(name, color) {
-  const id = await createProject(name, color);
+export async function addFolder(name, color) {
+  await createFolder(name, color);
+  store.folders = await listFolders();
+  notify();
+}
+
+export async function editFolder(id, data) {
+  await updateFolder(id, data);
+  store.folders = await listFolders();
+  notify();
+}
+
+export async function removeFolder(id) {
+  await deleteFolder(id);
+  store.collapsedFolders.delete(id);
+  if (store.analyticsFilter.scope === `folder:${id}`) {
+    store.analyticsFilter.scope = "all";
+  }
+  const [folders, projects] = await Promise.all([listFolders(), listProjects()]);
+  store.folders = folders;
+  store.projects = projects;
+  notify();
+}
+
+export function toggleFolderCollapsed(id) {
+  if (store.collapsedFolders.has(id)) {
+    store.collapsedFolders.delete(id);
+  } else {
+    store.collapsedFolders.add(id);
+  }
+  notify();
+}
+
+export async function addProject(name, color, folderId = null) {
+  const id = await createProject(name, color, folderId);
   store.projects = await listProjects();
+  if (folderId) store.collapsedFolders.delete(folderId);
   await selectProject(id);
 }
 
@@ -118,12 +162,21 @@ export async function editProject(id, data) {
   notify();
 }
 
+export async function moveProject(id, folderId = null) {
+  const project = store.projects.find((p) => p.id === id);
+  if (!project || (project.folder_id ?? null) === (folderId ?? null)) return;
+  await moveProjectToFolder(id, folderId);
+  store.projects = await listProjects();
+  if (folderId) store.collapsedFolders.delete(folderId);
+  notify();
+}
+
 export async function removeProject(id) {
   await deleteProject(id);
   store.projects = await listProjects();
   store.activeTimer = await getActiveTimer();
-  if (store.analyticsFilter.projectId === String(id)) {
-    store.analyticsFilter.projectId = "all";
+  if (store.analyticsFilter.scope === `project:${id}`) {
+    store.analyticsFilter.scope = "all";
   }
   if (store.activeProjectId === id) {
     store.activeProjectId = store.projects[0]?.id ?? null;
@@ -179,6 +232,22 @@ export async function addUser(name) {
   store.users = await listUsers();
   notify();
   return id;
+}
+
+export async function removeUser(id) {
+  await deleteUser(id);
+  store.users = await listUsers();
+  await refreshCurrentTasks();
+  notify();
+}
+
+export async function reloadAfterRestore() {
+  store.view = "project";
+  store.activeProjectId = null;
+  store.selectedTaskId = null;
+  store.collapsedFolders.clear();
+  store.analyticsFilter = { scope: "all", dateFrom: "", dateTo: "" };
+  await initStore();
 }
 
 export async function logTime(taskId, minutes, note = "") {

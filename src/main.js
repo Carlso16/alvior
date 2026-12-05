@@ -2,8 +2,8 @@ import "./styles.css";
 import { renderAnalyticsView } from "./components/analytics.js";
 import { renderSidebar } from "./components/sidebar.js";
 import { renderTaskDrawer } from "./components/task-drawer.js";
-import { renderMyTasksView, renderProjectView } from "./components/task-list.js";
-import { initStore, store, subscribe } from "./state/store.js";
+import { cleanupVirtualList, renderMyTasksView, renderProjectView } from "./components/task-list.js";
+import { initStore, selectTask, store, subscribe } from "./state/store.js";
 import { fmtElapsed } from "./utils/format.js";
 
 let timerTickId = null;
@@ -30,6 +30,7 @@ function render() {
   if (store.view === "mine") {
     renderMyTasksView(main);
   } else if (store.view === "stats") {
+    cleanupVirtualList();
     renderAnalyticsView(main);
   } else {
     renderProjectView(main);
@@ -40,6 +41,28 @@ function render() {
 }
 
 subscribe(render);
+
+document.addEventListener("click", (e) => {
+  if (!store.selectedTaskId) return;
+  const target = e.target;
+  if (!(target instanceof Element)) return;
+  if (
+    target.closest("#dr") ||
+    target.closest("[data-task-id]") ||
+    target.closest("#modal-root") ||
+    target.closest("#sb-timer-open")
+  ) {
+    return;
+  }
+  selectTask(null);
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !store.selectedTaskId) return;
+  const modal = document.getElementById("modal-root");
+  if (modal && !modal.hidden) return;
+  selectTask(null);
+});
 
 initStore().catch((err) => {
   console.error("Error inicializando Taskflow:", err);

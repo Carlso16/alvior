@@ -1,6 +1,6 @@
 import { appDataDir, join } from "@tauri-apps/api/path";
-import { open } from "@tauri-apps/plugin-dialog";
-import { BaseDirectory, copyFile, exists, mkdir, remove, stat } from "@tauri-apps/plugin-fs";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { BaseDirectory, copyFile, exists, mkdir, readFile, remove, stat, writeFile } from "@tauri-apps/plugin-fs";
 import { openPath } from "@tauri-apps/plugin-opener";
 import {
   addAttachment,
@@ -21,10 +21,43 @@ import {
   store,
   toggleTimer,
 } from "../state/store.js";
-import { esc, fmtBytes, fmtElapsed, fmtMinutes, PRIORITIES, STATUSES } from "../utils/format.js";
+import { dueCountdown, esc, fmtBytes, fmtElapsed, fmtMinutes, PRIORITIES, STATUSES } from "../utils/format.js";
 import { icons, priorityIcon } from "../utils/icons.js";
+import { openPreviewModal } from "./modals.js";
 
 let renderToken = 0;
+let showTimeHistory = false;
+let lastRenderedTaskId = null;
+let thumbUrls = [];
+
+const IMAGE_MIME = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  bmp: "image/bmp",
+  svg: "image/svg+xml",
+};
+
+function revokeThumbUrls() {
+  for (const url of thumbUrls) URL.revokeObjectURL(url);
+  thumbUrls = [];
+}
+
+function getExt(filename) {
+  const idx = String(filename).lastIndexOf(".");
+  return idx > 0 ? String(filename).slice(idx + 1).toLowerCase() : "";
+}
+
+function getPreviewKind(filename) {
+  const ext = getExt(filename);
+  if (IMAGE_MIME[ext]) return { kind: "image", mime: IMAGE_MIME[ext] };
+  if (ext === "pdf") return { kind: "pdf", mime: "application/pdf" };
+  if (ext === "md" || ext === "markdown") return { kind: "markdown", mime: "text/markdown" };
+  if (ext === "txt") return { kind: "text", mime: "text/plain" };
+  return null;
+}
 
 function baseName(filePath) {
   return String(filePath).split(/[\\/]/).pop() || "archivo";
@@ -32,7 +65,7 @@ function baseName(filePath) {
 
 async function resolveUniqueRelPath(taskId, filename) {
   const dir = `files/${taskId}`;
-  let candidate = `${dir}/${filename}`;
+  const candidate = `${dir}/${filename}`;
   if (!(await exists(candidate, { baseDir: BaseDirectory.AppData }))) {
     return { relPath: candidate, finalName: filename };
   }
@@ -66,32 +99,148 @@ async function attachFiles(taskId, onDone) {
   await onDone();
 }
 
-function renderAttachmentsSection(container, taskId, attachments, reload) {
+async function downloadAttachment(att, showError) {
+  try {
+    const dest = await save({ defaultPath: att.filename });
+    if (!dest) return;
+    const bytes = await readFile(att.path, { baseDir: BaseDirectory.AppData });
+    await writeFile(dest, bytes);
+  } catch (err) {
+    showError(`No se pudo guardar: ${String(err)}`);
+  }
+}
+
+async function openAttachmentExternal(att, showError) {
+  try {
+    const fullPath = await join(await appDataDir(), att.path);
+    await openPath(fullPath);
+  } catch (err) {
+    showError(`No se pudo abrir con el sistema: ${String(err)}`);
+  }
+}
+
+async function previewAttachment(att, showError) {
+  const meta = getPreviewKind(att.filename);
+  if (!meta) {
+    await openAttachmentExternal(att, showError);
+    return;
+  }
+  try {
+    const bytes = await readFile(att.path, { baseDir: BaseDirectory.AppData });
+    if (meta.kind === "text" || meta.kind === "markdown") {
+      const textContent = new TextDecoder("utf-8").decode(bytes);
+      openPreviewModal({
+        filename: att.filename,
+        kind: meta.kind,
+        textContent,
+        onDownload: () => downloadAttachment(att, showError),
+        onOpenExternal: () => openAttachmentExternal(att, showError),
+      });
+      return;
+    }
+    const blob = new Blob([bytes], { type: meta.mime });
+    const blobUrl = URL.createObjectURL(blob);
+    openPreviewModal({
+      filename: att.filename,
+      kind: meta.kind,
+      blobUrl,
+      onDownload: () => downloadAttachment(att, showError),
+      onOpenExternal: () => openAttachmentExternal(att, showError),
+      onClose: () => URL.revokeObjectURL(blobUrl),
+    });
+  } catch (err) {
+    showError(`No se pudo previsualizar: ${String(err)}`);
+  }
+}
+
+function renderAttachmentsSection(container, attachments, reload, token) {
   const listEl = container.querySelector("#dr-attachments");
+  const errEl = container.querySelector("#dr-att-error");
   if (!listEl) return;
 
-  listEl.innerHTML =
-    attachments.length === 0
-      ? `<p class="m" style="margin:6px 0">Sin archivos adjuntos</p>`
-      : attachments
-          .map(
-            (a) => `
-          <div class="it att-row">
-            <button type="button" class="att-open" data-open-att="${a.id}" title="Abrir archivo">
-              ${icons.clip} <span>${esc(a.filename)}</span>
-            </button>
-            <span class="m">${fmtBytes(a.size)}</span>
-            <button type="button" class="icon-btn" data-del-att="${a.id}" title="Eliminar adjunto">${icons.close}</button>
-          </div>`
-          )
-          .join("");
+  const showError = (msg) => {
+    if (!errEl) return;
+    errEl.textContent = msg;
+    errEl.hidden = false;
+  };
 
-  listEl.querySelectorAll("[data-open-att]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const att = attachments.find((a) => a.id === Number(btn.dataset.openAtt));
-      if (!att) return;
-      const fullPath = await join(await appDataDir(), att.path);
-      await openPath(fullPath);
+  revokeThumbUrls();
+
+  if (attachments.length === 0) {
+    listEl.innerHTML = `<p class="m" style="margin:6px 0">Sin archivos adjuntos</p>`;
+    return;
+  }
+
+  listEl.innerHTML = attachments
+    .map((a) => {
+      const meta = getPreviewKind(a.filename);
+      const isImg = meta?.kind === "image";
+      const isPdf = meta?.kind === "pdf";
+      const isMd = meta?.kind === "markdown";
+      const isTxt = meta?.kind === "text";
+      const badgeClass = isImg ? "is-img" : isPdf ? "is-pdf" : isMd || isTxt ? "is-doc" : "";
+      const thumbInner = isPdf ? `<span>PDF</span>` : isMd ? `<span>MD</span>` : isTxt ? `<span>TXT</span>` : icons.fileText;
+      return `
+        <div class="att-card" data-att-card="${a.id}">
+          <button type="button" class="att-thumb ${badgeClass}" data-preview-att="${a.id}" title="${meta ? "Previsualizar" : "Abrir archivo"}">
+            ${thumbInner}
+          </button>
+          <button type="button" class="att-info" data-preview-att="${a.id}" title="${meta ? "Previsualizar" : "Abrir archivo"}">
+            <span class="att-name">${esc(a.filename)}</span>
+            <span class="m">${fmtBytes(a.size)}</span>
+          </button>
+          <div class="att-actions">
+            ${
+              meta
+                ? `<button type="button" class="icon-btn" data-preview-att="${a.id}" title="Previsualizar">${icons.eye}</button>`
+                : ""
+            }
+            <button type="button" class="icon-btn" data-dl-att="${a.id}" title="Guardar copia">${icons.download}</button>
+            <button type="button" class="icon-btn" data-ext-att="${a.id}" title="Abrir con app del sistema">${icons.external}</button>
+            <button type="button" class="icon-btn is-del" data-del-att="${a.id}" title="Eliminar adjunto">${icons.close}</button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  // Cargar miniaturas locales de imagenes de forma asincrona
+  attachments.forEach(async (a) => {
+    const meta = getPreviewKind(a.filename);
+    if (meta?.kind !== "image") return;
+    try {
+      const bytes = await readFile(a.path, { baseDir: BaseDirectory.AppData });
+      if (token !== renderToken) return;
+      const url = URL.createObjectURL(new Blob([bytes], { type: meta.mime }));
+      thumbUrls.push(url);
+      const thumbBtn = listEl.querySelector(`[data-att-card="${a.id}"] .att-thumb`);
+      if (thumbBtn) thumbBtn.innerHTML = `<img src="${url}" alt="" />`;
+    } catch {
+      // Si falla la miniatura, mantiene el icono de archivo
+    }
+  });
+
+  listEl.querySelectorAll("[data-preview-att]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (errEl) errEl.hidden = true;
+      const att = attachments.find((a) => a.id === Number(btn.dataset.previewAtt));
+      if (att) previewAttachment(att, showError);
+    });
+  });
+
+  listEl.querySelectorAll("[data-dl-att]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (errEl) errEl.hidden = true;
+      const att = attachments.find((a) => a.id === Number(btn.dataset.dlAtt));
+      if (att) downloadAttachment(att, showError);
+    });
+  });
+
+  listEl.querySelectorAll("[data-ext-att]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (errEl) errEl.hidden = true;
+      const att = attachments.find((a) => a.id === Number(btn.dataset.extAtt));
+      if (att) openAttachmentExternal(att, showError);
     });
   });
 
@@ -106,24 +255,31 @@ function renderAttachmentsSection(container, taskId, attachments, reload) {
   });
 }
 
-function renderCommentsSection(container, taskId, comments, reload) {
+function renderCommentsSection(container, comments, reload) {
   const listEl = container.querySelector("#dr-comments");
   if (!listEl) return;
 
   listEl.innerHTML =
     comments.length === 0
-      ? `<p class="m" style="margin:6px 0">Sin comentarios</p>`
+      ? `<p class="m" style="margin:6px 0">Sin comentarios todavía</p>`
       : comments
-          .map(
-            (c) => `
-          <div class="it comment-item">
-            <div class="comment-head">
-              <span><b>${esc(c.user_name || "Usuario")}</b> <span class="m">${esc(c.created_at.slice(0, 16).replace("T", " "))}</span></span>
-              <button type="button" class="icon-btn" data-del-comment="${c.id}" title="Eliminar comentario">${icons.close}</button>
-            </div>
-            <div class="comment-body">${esc(c.body)}</div>
-          </div>`
-          )
+          .map((c) => {
+            const author = c.user_name || "Yo";
+            const dateStr = c.created_at.slice(0, 16).replace("T", " ");
+            return `
+              <article class="comment-card">
+                <span class="comment-av" aria-hidden="true">${esc(author[0].toUpperCase())}</span>
+                <div class="comment-content">
+                  <div class="comment-head">
+                    <span class="comment-author">${esc(author)}</span>
+                    <span class="m">${esc(dateStr)}</span>
+                    <button type="button" class="icon-btn comment-del" data-del-comment="${c.id}" title="Eliminar comentario">${icons.close}</button>
+                  </div>
+                  <div class="comment-body">${esc(c.body)}</div>
+                </div>
+              </article>
+            `;
+          })
           .join("");
 
   listEl.querySelectorAll("[data-del-comment]").forEach((btn) => {
@@ -135,28 +291,43 @@ function renderCommentsSection(container, taskId, comments, reload) {
 }
 
 function renderTimeSection(container, entries) {
-  const listEl = container.querySelector("#dr-time-entries");
-  if (!listEl) return;
+  const wrap = container.querySelector("#dr-time-history-wrap");
+  if (!wrap) return;
 
-  listEl.innerHTML =
-    entries.length === 0
-      ? `<p class="m" style="margin:6px 0">Sin tiempo registrado</p>`
-      : entries
-          .map(
-            (e) => `
-          <div class="it time-row">
-            <span class="time-meta">
-              <span class="m">${esc(e.date)}</span>
-              <b>${esc(e.user_name || "Yo")}</b>
-              <span>${fmtMinutes(e.minutes)}</span>
-              ${e.note ? `<span class="m">${esc(e.note)}</span>` : ""}
-            </span>
-            <button type="button" class="icon-btn" data-del-time="${e.id}" title="Eliminar registro">${icons.close}</button>
-          </div>`
-          )
-          .join("");
+  if (entries.length === 0) {
+    wrap.innerHTML = "";
+    return;
+  }
 
-  listEl.querySelectorAll("[data-del-time]").forEach((btn) => {
+  wrap.innerHTML = `
+    <button type="button" id="dr-time-history-toggle" class="history-toggle" aria-expanded="${showTimeHistory}">
+      ${icons.history}
+      <span>${showTimeHistory ? "Ocultar historial" : `Ver historial (${entries.length})`}</span>
+    </button>
+    <div id="dr-time-entries" class="time-history-list" ${showTimeHistory ? "" : "hidden"}>
+      ${entries
+        .map(
+          (e) => `
+        <div class="time-row">
+          <span class="time-meta">
+            <span class="m">${esc(e.date)}</span>
+            <b>${esc(e.user_name || "Yo")}</b>
+            <span class="time-dur">${fmtMinutes(e.minutes)}</span>
+            ${e.note ? `<span class="m time-note">${esc(e.note)}</span>` : ""}
+          </span>
+          <button type="button" class="icon-btn is-del" data-del-time="${e.id}" title="Eliminar registro">${icons.close}</button>
+        </div>`
+        )
+        .join("")}
+    </div>
+  `;
+
+  wrap.querySelector("#dr-time-history-toggle").addEventListener("click", () => {
+    showTimeHistory = !showTimeHistory;
+    renderTimeSection(container, entries);
+  });
+
+  wrap.querySelectorAll("[data-del-time]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       await removeTimeEntry(Number(btn.dataset.delTime));
     });
@@ -168,14 +339,22 @@ export function renderTaskDrawer() {
   const task = store.selectedTaskId ? store.tasks.find((t) => t.id === store.selectedTaskId) : null;
 
   if (!task) {
+    revokeThumbUrls();
+    lastRenderedTaskId = null;
     drawer.hidden = true;
     drawer.innerHTML = "";
     return;
   }
 
+  if (lastRenderedTaskId !== task.id) {
+    showTimeHistory = false;
+    lastRenderedTaskId = task.id;
+  }
+
   const token = ++renderToken;
   const project = store.projects.find((p) => p.id === task.project_id);
   const isTimerRunning = store.activeTimer?.task_id === task.id;
+  const dueInfo = dueCountdown(task.due_date, task.status);
   drawer.hidden = false;
 
   drawer.innerHTML = `
@@ -211,41 +390,53 @@ export function renderTaskDrawer() {
       </div>
 
       <label for="dr-due">Fecha límite</label>
-      <input id="dr-due" type="date" value="${esc(task.due_date || "")}" />
+      <div class="due-input-wrap">
+        <input id="dr-due" type="date" value="${esc(task.due_date || "")}" style="flex:1" />
+        ${dueInfo ? `<span class="due-pill ${dueInfo.tone}">${esc(dueInfo.text)}</span>` : ""}
+      </div>
     </div>
-    <textarea id="dr-desc" rows="4" style="width:100%" placeholder="Descripción…">${esc(task.description)}</textarea>
+    <textarea id="dr-desc" rows="3" style="width:100%" placeholder="Descripción…">${esc(task.description)}</textarea>
 
     <div class="sec sec-row">
-      <span>Tiempo · ${fmtMinutes(task.total_minutes)}</span>
-      ${
-        isTimerRunning
-          ? `<span class="timer-badge">${icons.clock}<span data-timer-elapsed>${fmtElapsed(store.activeTimer.started_at)}</span></span>`
-          : ""
-      }
-    </div>
-    <div class="add time-form">
-      <input id="dr-time-min" type="number" min="1" placeholder="min" style="width:74px;flex:none" />
-      <input id="dr-time-note" placeholder="Nota opcional…" />
-      <button type="button" id="dr-time-add" class="pri">Registrar</button>
+      <span class="sec-title">Tiempo <span class="m">${fmtMinutes(task.total_minutes)}</span></span>
       <button type="button" id="dr-timer-btn" class="timer-btn ${isTimerRunning ? "timer-stop" : ""}">
-        ${isTimerRunning ? `${icons.stop}<span>Parar</span>` : `${icons.play}<span>Timer</span>`}
+        ${
+          isTimerRunning
+            ? `${icons.clock}<span data-timer-elapsed>${fmtElapsed(store.activeTimer.started_at)}</span>${icons.stopSm}<span>Parar</span>`
+            : `${icons.clock}${icons.playSm}<span>Iniciar timer</span>`
+        }
       </button>
     </div>
-    <div id="dr-time-entries"><p class="m">Cargando…</p></div>
+    <div class="time-entry-bar">
+      <label class="unit-input" title="Horas">
+        <input id="dr-time-hours" type="number" min="0" max="999" placeholder="0" />
+        <span>h</span>
+      </label>
+      <label class="unit-input" title="Minutos">
+        <input id="dr-time-min" type="number" min="0" max="59" placeholder="0" />
+        <span>m</span>
+      </label>
+      <input id="dr-time-note" class="time-note-input" placeholder="Nota opcional…" />
+      <button type="button" id="dr-time-add" class="pri">Añadir</button>
+    </div>
+    <div id="dr-time-history-wrap"></div>
 
     <div class="sec sec-row">
       <span>Archivos adjuntos</span>
       <button type="button" id="dr-add-file">+ Añadir archivo</button>
     </div>
-    <div id="dr-att-error" class="m late" hidden></div>
-    <div id="dr-attachments"><p class="m">Cargando…</p></div>
+    <div id="dr-att-error" class="m late" style="margin-top:6px;white-space:normal" hidden></div>
+    <div id="dr-attachments" class="att-list"><p class="m">Cargando…</p></div>
 
     <div class="sec">Comentarios</div>
-    <div class="add" style="margin:8px 0">
-      <input id="dr-comment-input" placeholder="Escribe un comentario…" />
-      <button type="button" id="dr-comment-send" class="pri">Enviar</button>
+    <div id="dr-comments" class="comment-list"><p class="m">Cargando…</p></div>
+    <div class="comment-composer">
+      <textarea id="dr-comment-input" rows="2" placeholder="Escribe un comentario…"></textarea>
+      <div class="composer-bar">
+        <span class="m">Ctrl+Enter para enviar</span>
+        <button type="button" id="dr-comment-send" class="pri">Comentar</button>
+      </div>
     </div>
-    <div id="dr-comments"><p class="m">Cargando…</p></div>
   `;
 
   drawer.querySelector("#dr-close").addEventListener("click", () => selectTask(null));
@@ -296,26 +487,29 @@ export function renderTaskDrawer() {
     ]);
     if (token !== renderToken) return;
     renderTimeSection(drawer, timeEntries);
-    renderAttachmentsSection(drawer, task.id, attachments, loadDetails);
-    renderCommentsSection(drawer, task.id, comments, loadDetails);
+    renderAttachmentsSection(drawer, attachments, loadDetails, token);
+    renderCommentsSection(drawer, comments, loadDetails);
   };
 
+  const hoursInput = drawer.querySelector("#dr-time-hours");
   const minInput = drawer.querySelector("#dr-time-min");
   const noteInput = drawer.querySelector("#dr-time-note");
   const submitTime = async () => {
-    const mins = Number(minInput.value);
-    if (!mins || mins < 1) return;
+    const hours = Math.max(0, Number(hoursInput.value) || 0);
+    const mins = Math.max(0, Number(minInput.value) || 0);
+    const total = Math.round(hours * 60 + mins);
+    if (total < 1) return;
     const note = noteInput.value;
+    hoursInput.value = "";
     minInput.value = "";
     noteInput.value = "";
-    await logTime(task.id, mins, note);
+    await logTime(task.id, total, note);
   };
   drawer.querySelector("#dr-time-add").addEventListener("click", submitTime);
-  minInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") submitTime();
-  });
-  noteInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") submitTime();
+  [hoursInput, minInput, noteInput].forEach((el) => {
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") submitTime();
+    });
   });
 
   drawer.querySelector("#dr-timer-btn").addEventListener("click", async () => {
@@ -345,7 +539,10 @@ export function renderTaskDrawer() {
 
   drawer.querySelector("#dr-comment-send").addEventListener("click", submitComment);
   commentInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") submitComment();
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      submitComment();
+    }
   });
 
   loadDetails().catch((err) => {
