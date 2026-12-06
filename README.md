@@ -2,7 +2,11 @@
 
 # Taskflow
 
-<img src="src-tauri/icons/128x128@2x.png" alt="Taskflow logo" width="128" height="128" />
+<p>
+  <img src="src-tauri/icons/128x128@2x.png" alt="Taskflow dark theme logo" width="116" height="116" />
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <img src="src-tauri/icons/app-icon-light.png" alt="Taskflow light theme logo" width="116" height="116" />
+</p>
 
 > *"Organize yourself better for the things that truly matter."*
 
@@ -35,7 +39,7 @@
 - **Attachments with Built-in Preview:** Attach local files (stored safely in `appDataDir/files/<task_id>/`), preview **images**, **PDFs**, **TXT**, and **Markdown** files inside the app, save copies anywhere, or open with your default system app.
 - **Comments & People:** Clean comment threads per task and simple person management (`"Yo"` as the protected primary user, preserving history via `ON DELETE SET NULL`).
 - **My Tasks & SQL Analytics:** Cross-project *My Tasks* view and a full-width *Analytics* dashboard powered by SQLite `GROUP BY` queries with a color-coded folder/project tree selector and date-range presets.
-- **Bilingual UI (ES / EN) & Light/Dark Theme:** Switch instantly between **Spanish** and **English** or toggle **light / dark** mode from the pinned sidebar footer.
+- **Bilingual UI (ES / EN), Light/Dark Theme & Adaptive Icons:** Switch instantly between **Spanish** and **English** or toggle **light / dark** mode from the pinned sidebar footer — Taskflow automatically swaps its sidebar, titlebar, Windows taskbar, and desktop shortcut icons to match the active theme without restarting.
 - **Keyboard Shortcuts & Native Desktop Feel:** Delete tasks, folders, or projects with `Delete` / `Backspace` (always with confirmation), dismiss panels safely with `Esc`, clean full-width layout with flicker-free maximized startup, and no browser right-click menus or form autofill popups.
 - **Consistent ZIP Backup & Restore:** Export a single portable `.zip` containing a consistent SQLite snapshot (`VACUUM INTO`) plus all attachments, and restore it safely at any time.
 - **Built for Performance:** Tauri 2 (Rust + native WebView2), vanilla ES modules (no heavy frontend framework), strict offline CSP, and automatic list virtualization above 200 tasks.
@@ -46,8 +50,8 @@
 
 ### Option 1: Windows Installer (recommended)
 Download and run the latest installer from the [Releases](https://github.com/Carlso16/taskflow/releases) page (or build it locally):
-- `Taskflow_0.2.3_x64-setup.exe` (~2.1 MB, NSIS installer)
-- `Taskflow_0.2.3_x64_en-US.msi` (~2.9 MB, MSI installer)
+- `Taskflow_0.2.4_x64-setup.exe` (~2.1 MB, NSIS installer)
+- `Taskflow_0.2.4_x64_en-US.msi` (~2.9 MB, MSI installer)
 
 > **Requirement:** Windows 10/11 with Microsoft Edge WebView2 Runtime (preinstalled on Windows 11 and updated Windows 10 systems).
 

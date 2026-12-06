@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
-import logoUrl from "../assets/logo.png";
 import { closeDb, vacuumInto } from "../db/client.js";
 import { getLang, t, toggleLang } from "../i18n/index.js";
 import {
@@ -24,22 +23,9 @@ import {
 } from "../state/store.js";
 import { esc, fmtElapsed, today } from "../utils/format.js";
 import { icons } from "../utils/icons.js";
+import { getBrandLogoUrl, toggleTheme } from "../utils/theme.js";
 import { showToast } from "../utils/toast.js";
 import { openBackupModal, openConfirmModal, openFolderModal, openProjectModal, openUsersModal } from "./modals.js";
-
-function toggleTheme() {
-  const root = document.documentElement;
-  const isDark =
-    getComputedStyle(root).colorScheme === "dark" ||
-    (matchMedia("(prefers-color-scheme: dark)").matches && root.dataset.theme !== "light");
-  const next = isDark ? "light" : "dark";
-  root.dataset.theme = next;
-  try {
-    localStorage.setItem("taskflow-theme", next);
-  } catch {
-    // Ignorar si storage no esta disponible
-  }
-}
 
 let suppressNextClick = false;
 
@@ -104,7 +90,7 @@ export function renderSidebar() {
 
   el.innerHTML = `
     <div class="brand">
-      <img class="brand-mark" src="${logoUrl}" alt="" width="24" height="24" />
+      <img class="brand-mark" src="${getBrandLogoUrl()}" alt="" width="24" height="24" />
       <span>Taskflow</span>
     </div>
     <div class="nav ${store.view === "mine" ? "on" : ""}" data-view="mine" role="button" tabindex="0" ${store.view === "mine" ? 'aria-current="page"' : ""}>

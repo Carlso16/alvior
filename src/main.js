@@ -17,17 +17,11 @@ import {
   subscribe,
 } from "./state/store.js";
 import { fmtElapsed } from "./utils/format.js";
+import { initTheme } from "./utils/theme.js";
 
 let timerTickId = null;
 
-try {
-  const savedTheme = localStorage.getItem("taskflow-theme");
-  if (savedTheme === "light" || savedTheme === "dark") {
-    document.documentElement.dataset.theme = savedTheme;
-  }
-} catch {
-  // Ignorar si storage no esta disponible
-}
+initTheme();
 
 function syncTimerTicker() {
   if (store.activeTimer && !timerTickId) {
