@@ -9,12 +9,13 @@ import {
   addUser,
   editFolder,
   editProject,
-  moveProject,
   openActiveTimerTask,
+  placeProject,
   reloadAfterRestore,
   removeFolder,
   removeProject,
   removeUser,
+  reorderFolder,
   selectProject,
   setView,
   stopActiveTimer,
@@ -23,6 +24,7 @@ import {
 } from "../state/store.js";
 import { esc, fmtElapsed, today } from "../utils/format.js";
 import { icons } from "../utils/icons.js";
+import { showToast } from "../utils/toast.js";
 import { openBackupModal, openConfirmModal, openFolderModal, openProjectModal, openUsersModal } from "./modals.js";
 
 function toggleTheme() {
@@ -56,10 +58,11 @@ function renderProjectNav(p) {
 function renderFolderBlock(folder) {
   const items = store.projects.filter((p) => p.folder_id === folder.id);
   const collapsed = store.collapsedFolders.has(folder.id);
+  const focused = store.focusedFolderId === folder.id;
 
   return `
     <div class="folder-block ${collapsed ? "is-collapsed" : ""}" data-folder-drop="${folder.id}">
-      <div class="nav folder-row" data-toggle-folder="${folder.id}" role="button" tabindex="0" aria-expanded="${!collapsed}">
+      <div class="nav folder-row ${focused ? "is-focused" : ""}" data-toggle-folder="${folder.id}" role="button" tabindex="0" aria-expanded="${!collapsed}">
         <span class="folder-chev">${icons.chevron}</span>
         <span class="folder-ic" style="color:${esc(folder.color || "var(--mu)")}">${icons.folder}</span>
         <span class="nav-label">${esc(folder.name)}</span>
@@ -83,8 +86,19 @@ function renderFolderBlock(folder) {
   `;
 }
 
+function autoScrollSidebar(sbEl, clientY) {
+  const rect = sbEl.getBoundingClientRect();
+  const edge = 36;
+  if (clientY < rect.top + edge) {
+    sbEl.scrollTop -= Math.ceil((rect.top + edge - clientY) * 0.35);
+  } else if (clientY > rect.bottom - edge) {
+    sbEl.scrollTop += Math.ceil((clientY - (rect.bottom - edge)) * 0.35);
+  }
+}
+
 export function renderSidebar() {
   const el = document.getElementById("sb");
+  const prevScrollTop = el.querySelector("#sb-scroll")?.scrollTop ?? 0;
   const rootProjects = store.projects.filter((p) => !p.folder_id);
   const langCode = getLang().toUpperCase();
 
@@ -106,10 +120,14 @@ export function renderSidebar() {
         <button type="button" id="btn-new-project" class="sb-add" title="${t("nav.newProject")}" aria-label="${t("nav.newProject")}">${icons.plus}</button>
       </div>
     </div>
-    ${store.folders.map(renderFolderBlock).join("")}
-    <div class="root-projects" data-root-drop>
-      ${rootProjects.map(renderProjectNav).join("")}
-      <div class="root-drop-hint">${t("nav.dropOutOfFolder")}</div>
+    <div id="sb-scroll" class="sb-scroll">
+      <div class="folders-list">
+        ${store.folders.map(renderFolderBlock).join("")}
+      </div>
+      <div class="root-projects" data-root-drop>
+        ${rootProjects.map(renderProjectNav).join("")}
+        <div class="root-drop-hint">${t("nav.dropOutOfFolder")}</div>
+      </div>
     </div>
     <div class="tools">
       ${
@@ -133,6 +151,11 @@ export function renderSidebar() {
     </div>
   `;
 
+  const scrollEl = el.querySelector("#sb-scroll");
+  if (scrollEl && prevScrollTop > 0) {
+    scrollEl.scrollTop = prevScrollTop;
+  }
+
   el.querySelectorAll("[data-view]").forEach((nav) => {
     const go = () => setView(nav.dataset.view);
     nav.addEventListener("click", go);
@@ -145,14 +168,150 @@ export function renderSidebar() {
   });
 
   el.querySelectorAll("[data-toggle-folder]").forEach((row) => {
-    const toggle = () => toggleFolderCollapsed(Number(row.dataset.toggleFolder));
+    const folderId = Number(row.dataset.toggleFolder);
+    const folder = store.folders.find((f) => f.id === folderId);
+    const block = row.closest(".folder-block");
+
+    const toggle = (e) => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        e?.stopPropagation();
+        return;
+      }
+      toggleFolderCollapsed(folderId);
+    };
+
     row.addEventListener("click", toggle);
     row.addEventListener("keydown", (e) => {
       if (e.target !== row) return;
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        toggle();
+        toggleFolderCollapsed(folderId);
       }
+    });
+
+    row.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || e.target.closest("button")) return;
+      if (store.folders.length < 2) return;
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const fromIdx = store.folders.findIndex((f) => f.id === folderId);
+      let dragging = false;
+      let ghost = null;
+      let indicatorEl = null;
+      let indicatorClass = "";
+      let targetIndex = null;
+
+      const clearIndicator = () => {
+        if (indicatorEl && indicatorClass) {
+          indicatorEl.classList.remove(indicatorClass);
+          indicatorEl = null;
+          indicatorClass = "";
+        }
+      };
+
+      const setIndicator = (nextEl, nextCls) => {
+        if (indicatorEl === nextEl && indicatorClass === nextCls) return;
+        clearIndicator();
+        if (nextEl && nextCls) {
+          nextEl.classList.add(nextCls);
+          indicatorEl = nextEl;
+          indicatorClass = nextCls;
+        }
+      };
+
+      const onMove = (ev) => {
+        if (!dragging) {
+          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
+          dragging = true;
+          block?.classList.add("is-dragging");
+          document.body.classList.add("is-sb-dragging", "is-folder-dragging");
+          ghost = document.createElement("div");
+          ghost.className = "drag-ghost";
+          ghost.innerHTML = `<span class="folder-ic" style="color:${esc(folder?.color || "var(--mu)")}">${icons.folder}</span><span>${esc(folder?.name || "")}</span>`;
+          document.body.appendChild(ghost);
+        }
+
+        ghost.style.transform = `translate3d(${ev.clientX + 12}px, ${ev.clientY + 12}px, 0)`;
+        autoScrollSidebar(scrollEl || el, ev.clientY);
+
+        const sbRect = el.getBoundingClientRect();
+        if (ev.clientX < sbRect.left - 32 || ev.clientX > sbRect.right + 48) {
+          clearIndicator();
+          targetIndex = null;
+          return;
+        }
+
+        const otherBlocks = [...el.querySelectorAll(".folder-block[data-folder-drop]")].filter(
+          (b) => Number(b.dataset.folderDrop) !== folderId
+        );
+        if (otherBlocks.length === 0) {
+          clearIndicator();
+          targetIndex = null;
+          return;
+        }
+
+        let chosen = null;
+        for (let i = 0; i < otherBlocks.length; i++) {
+          const b = otherBlocks[i];
+          const rect = b.getBoundingClientRect();
+          const mid = rect.top + rect.height / 2;
+          if (ev.clientY < mid) {
+            chosen = { el: b, cls: "drop-before", index: i };
+            break;
+          }
+        }
+        if (!chosen) {
+          chosen = {
+            el: otherBlocks[otherBlocks.length - 1],
+            cls: "drop-after",
+            index: otherBlocks.length,
+          };
+        }
+
+        if (chosen.index === fromIdx) {
+          clearIndicator();
+          targetIndex = null;
+        } else {
+          setIndicator(chosen.el, chosen.cls);
+          targetIndex = chosen.index;
+        }
+      };
+
+      const cleanup = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        block?.classList.remove("is-dragging");
+        document.body.classList.remove("is-sb-dragging", "is-folder-dragging");
+        clearIndicator();
+        if (ghost) {
+          ghost.remove();
+          ghost = null;
+        }
+      };
+
+      const onCancel = () => cleanup();
+
+      const onUp = async () => {
+        const wasDragging = dragging;
+        const nextIdx = targetIndex;
+        cleanup();
+        if (wasDragging) {
+          suppressNextClick = true;
+          window.setTimeout(() => {
+            suppressNextClick = false;
+          }, 0);
+          if (nextIdx !== null) {
+            await reorderFolder(folderId, nextIdx);
+          }
+        }
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
     });
   });
 
@@ -202,9 +361,10 @@ export function renderSidebar() {
     const projectId = Number(nav.dataset.projectId);
     const project = store.projects.find((p) => p.id === projectId);
 
-    nav.addEventListener("click", () => {
+    nav.addEventListener("click", (e) => {
       if (suppressNextClick) {
         suppressNextClick = false;
+        e.stopPropagation();
         return;
       }
       selectProject(projectId);
@@ -223,16 +383,57 @@ export function renderSidebar() {
 
       const startX = e.clientX;
       const startY = e.clientY;
+      const sourceFid = project?.folder_id ?? null;
+      const sourceSiblings = store.projects.filter((p) => (p.folder_id ?? null) === sourceFid);
+      const sourceIdx = sourceSiblings.findIndex((p) => p.id === projectId);
+
       let dragging = false;
       let ghost = null;
-      let currentZone = null;
-      let targetFolderId = undefined;
+      let indicatorEl = null;
+      let indicatorClass = "";
+      let dropPlan = null; // { folderId: number | null, index: number | null }
 
-      const clearHighlight = () => {
-        if (currentZone) {
-          currentZone.classList.remove("drop-target");
-          currentZone = null;
+      const clearIndicator = () => {
+        if (indicatorEl && indicatorClass) {
+          indicatorEl.classList.remove(indicatorClass);
+          indicatorEl = null;
+          indicatorClass = "";
         }
+      };
+
+      const setIndicator = (nextEl, nextCls) => {
+        if (indicatorEl === nextEl && indicatorClass === nextCls) return;
+        clearIndicator();
+        if (nextEl && nextCls) {
+          nextEl.classList.add(nextCls);
+          indicatorEl = nextEl;
+          indicatorClass = nextCls;
+        }
+      };
+
+      const isNoOpPlan = (destFid, targetIndex) => {
+        if (destFid !== sourceFid) return false;
+        const countWithout = sourceSiblings.length - 1;
+        const resolved = targetIndex == null ? countWithout : Math.max(0, Math.min(targetIndex, countWithout));
+        return resolved === sourceIdx;
+      };
+
+      const pickSiblingSlot = (containerEl, destFid, clientY) => {
+        const otherNavs = [...containerEl.querySelectorAll(":scope > .project-nav[data-project-id]")].filter(
+          (n) => Number(n.dataset.projectId) !== projectId
+        );
+        if (otherNavs.length === 0) return null;
+
+        for (let i = 0; i < otherNavs.length; i++) {
+          const item = otherNavs[i];
+          const rect = item.getBoundingClientRect();
+          const mid = rect.top + rect.height / 2;
+          if (clientY < mid) {
+            return { el: item, cls: "drop-before", folderId: destFid, index: i };
+          }
+        }
+        const last = otherNavs[otherNavs.length - 1];
+        return { el: last, cls: "drop-after", folderId: destFid, index: otherNavs.length };
       };
 
       const onMove = (ev) => {
@@ -240,8 +441,8 @@ export function renderSidebar() {
           if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
           dragging = true;
           nav.classList.add("is-dragging");
-          document.body.classList.add("is-project-dragging");
-          if (project?.folder_id) document.body.classList.add("is-from-folder");
+          document.body.classList.add("is-sb-dragging", "is-project-dragging");
+          if (sourceFid != null) document.body.classList.add("is-from-folder");
           ghost = document.createElement("div");
           ghost.className = "drag-ghost";
           ghost.innerHTML = `<i class="dot" style="background:${esc(project?.color || "var(--ac)")}"></i><span>${esc(project?.name || "")}</span>`;
@@ -249,27 +450,122 @@ export function renderSidebar() {
         }
 
         ghost.style.transform = `translate3d(${ev.clientX + 12}px, ${ev.clientY + 12}px, 0)`;
+        autoScrollSidebar(scrollEl || el, ev.clientY);
 
         const hit = document.elementFromPoint(ev.clientX, ev.clientY);
-        const folderZone = hit?.closest("[data-folder-drop]");
-        const rootZone = !folderZone ? hit?.closest("[data-root-drop]") : null;
-        const nextZone = folderZone || rootZone || null;
+        if (!hit || !el.contains(hit)) {
+          clearIndicator();
+          dropPlan = null;
+          return;
+        }
 
-        if (nextZone !== currentZone) {
-          clearHighlight();
-          if (nextZone) {
-            nextZone.classList.add("drop-target");
-            currentZone = nextZone;
+        const hitProjectNav = hit.closest(".project-nav[data-project-id]");
+        if (hitProjectNav) {
+          const targetPid = Number(hitProjectNav.dataset.projectId);
+          if (targetPid === projectId) {
+            clearIndicator();
+            dropPlan = null;
+            return;
           }
+          const targetProj = store.projects.find((p) => p.id === targetPid);
+          const destFid = targetProj?.folder_id ?? null;
+          const siblingsWithout = store.projects.filter(
+            (p) => (p.folder_id ?? null) === destFid && p.id !== projectId
+          );
+          const idxInWithout = siblingsWithout.findIndex((p) => p.id === targetPid);
+          const rect = hitProjectNav.getBoundingClientRect();
+          const before = ev.clientY < rect.top + rect.height / 2;
+          const targetIndex = before ? idxInWithout : idxInWithout + 1;
+
+          if (isNoOpPlan(destFid, targetIndex)) {
+            clearIndicator();
+            dropPlan = null;
+          } else {
+            setIndicator(hitProjectNav, before ? "drop-before" : "drop-after");
+            dropPlan = { folderId: destFid, index: targetIndex };
+          }
+          return;
         }
 
-        if (folderZone) {
-          targetFolderId = Number(folderZone.dataset.folderDrop);
-        } else if (rootZone) {
-          targetFolderId = null;
-        } else {
-          targetFolderId = undefined;
+        const folderChildren = hit.closest(".folder-children");
+        if (folderChildren) {
+          const folderBlock = folderChildren.closest("[data-folder-drop]");
+          const destFid = Number(folderBlock.dataset.folderDrop);
+          const slot = pickSiblingSlot(folderChildren, destFid, ev.clientY);
+          if (slot) {
+            if (isNoOpPlan(slot.folderId, slot.index)) {
+              clearIndicator();
+              dropPlan = null;
+            } else {
+              setIndicator(slot.el, slot.cls);
+              dropPlan = { folderId: slot.folderId, index: slot.index };
+            }
+          } else if (sourceFid !== destFid) {
+            setIndicator(folderBlock, "drop-target");
+            dropPlan = { folderId: destFid, index: 0 };
+          } else {
+            clearIndicator();
+            dropPlan = null;
+          }
+          return;
         }
+
+        const folderBlock = hit.closest("[data-folder-drop]");
+        if (folderBlock) {
+          const destFid = Number(folderBlock.dataset.folderDrop);
+          if (sourceFid !== destFid) {
+            setIndicator(folderBlock, "drop-target");
+            dropPlan = { folderId: destFid, index: null };
+          } else {
+            clearIndicator();
+            dropPlan = null;
+          }
+          return;
+        }
+
+        const rootZone = hit.closest(".root-projects[data-root-drop]");
+        if (rootZone) {
+          const otherRootNavs = [...rootZone.querySelectorAll(":scope > .project-nav[data-project-id]")].filter(
+            (n) => Number(n.dataset.projectId) !== projectId
+          );
+          const lastRootRect = otherRootNavs.length > 0
+            ? otherRootNavs[otherRootNavs.length - 1].getBoundingClientRect()
+            : null;
+          if (lastRootRect && ev.clientY <= lastRootRect.bottom + 4) {
+            const slot = pickSiblingSlot(rootZone, null, ev.clientY);
+            if (slot && !isNoOpPlan(slot.folderId, slot.index)) {
+              setIndicator(slot.el, slot.cls);
+              dropPlan = { folderId: null, index: slot.index };
+              return;
+            }
+            clearIndicator();
+            dropPlan = null;
+            return;
+          }
+          if (!isNoOpPlan(null, null)) {
+            setIndicator(rootZone, "drop-target");
+            dropPlan = { folderId: null, index: null };
+          } else {
+            clearIndicator();
+            dropPlan = null;
+          }
+          return;
+        }
+
+        const sectionZone = hit.closest(".sb-section[data-root-drop]");
+        if (sectionZone) {
+          if (!isNoOpPlan(null, 0)) {
+            setIndicator(sectionZone, "drop-target");
+            dropPlan = { folderId: null, index: 0 };
+          } else {
+            clearIndicator();
+            dropPlan = null;
+          }
+          return;
+        }
+
+        clearIndicator();
+        dropPlan = null;
       };
 
       const cleanup = () => {
@@ -277,8 +573,8 @@ export function renderSidebar() {
         window.removeEventListener("pointerup", onUp);
         window.removeEventListener("pointercancel", onCancel);
         nav.classList.remove("is-dragging");
-        document.body.classList.remove("is-project-dragging", "is-from-folder");
-        clearHighlight();
+        document.body.classList.remove("is-sb-dragging", "is-project-dragging", "is-from-folder");
+        clearIndicator();
         if (ghost) {
           ghost.remove();
           ghost = null;
@@ -289,15 +585,19 @@ export function renderSidebar() {
 
       const onUp = async () => {
         const wasDragging = dragging;
-        const destFolder = targetFolderId;
+        const plan = dropPlan;
         cleanup();
         if (wasDragging) {
           suppressNextClick = true;
           window.setTimeout(() => {
             suppressNextClick = false;
           }, 0);
-          if (destFolder !== undefined) {
-            await moveProject(projectId, destFolder);
+          if (plan) {
+            try {
+              await placeProject(projectId, plan.folderId, plan.index);
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : String(err));
+            }
           }
         }
       };

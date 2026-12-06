@@ -1,7 +1,18 @@
 import { getStatuses, t } from "../i18n/index.js";
-import { addProject, addTask, cycleTaskStatus, selectTask, store, toggleTimer } from "../state/store.js";
+import {
+  addProject,
+  addTask,
+  cycleTaskStatus,
+  selectTask,
+  setTaskSort,
+  store,
+  toggleTaskSortDir,
+  toggleTimer,
+} from "../state/store.js";
+import { countChecklist } from "../utils/checklist.js";
 import { dueCountdown, esc, fmtElapsed, fmtMinutes } from "../utils/format.js";
 import { icons, priorityIcon } from "../utils/icons.js";
+import { sortTasks } from "../utils/task-sort.js";
 import { mountVirtualList, VIRTUAL_THRESHOLD } from "../utils/virtual-list.js";
 import { openProjectModal } from "./modals.js";
 
@@ -18,13 +29,14 @@ function renderRow(task, { showProject = false, virtual = false } = {}) {
   const assignee = task.assignee_name || "—";
   const isTimerRunning = store.activeTimer?.task_id === task.id;
   const dueInfo = dueCountdown(task.due_date, task.status);
+  const cl = countChecklist(task.description);
   const timerTitle = isTimerRunning ? t("tasks.stopTimer") : t("tasks.startTimer");
   const timerAria = isTimerRunning
     ? t("tasks.stopTimerOf", { title: task.title })
     : t("tasks.startTimerOf", { title: task.title });
 
   return `
-    <div class="row ${task.status === 3 ? "is-done" : ""} ${virtual ? "vrow-task" : ""}" data-task-id="${task.id}" role="button" tabindex="0">
+    <div class="row ${task.status === 3 ? "is-done" : ""} ${store.selectedTaskId === task.id ? "on" : ""} ${virtual ? "vrow-task" : ""}" data-task-id="${task.id}" role="button" tabindex="0">
       <button type="button" class="sd-btn" data-cycle-task="${task.id}" title="${t("tasks.cycleStatus")}" aria-label="${esc(t("tasks.cycleStatusOf", { title: task.title }))}">
         <span class="sd s${task.status}"></span>
       </button>
@@ -32,6 +44,11 @@ function renderRow(task, { showProject = false, virtual = false } = {}) {
       ${
         showProject && task.project_name
           ? `<span class="proj-chip"><i class="dot" style="background:${esc(task.project_color)}"></i><span>${esc(task.project_name)}</span></span>`
+          : ""
+      }
+      ${
+        cl.total > 0
+          ? `<span class="cl-pill ${cl.done === cl.total ? "is-all-done" : ""}" title="${esc(t("tasks.checklistProgress", { done: cl.done, total: cl.total }))}">${icons.checkSquare}<span>${cl.done}/${cl.total}</span></span>`
           : ""
       }
       <button type="button" class="row-timer-btn ${isTimerRunning ? "is-running" : ""}" data-toggle-timer="${task.id}" title="${timerTitle}" aria-label="${esc(timerAria)}">
@@ -137,6 +154,41 @@ function renderTasksInto(scrollContainer, host, tasks, { showProject = false, em
   });
 }
 
+function renderSortBar() {
+  const { by, dir } = store.taskSort;
+  const dirLabel =
+    by === "due"
+      ? dir === "asc"
+        ? t("tasks.sortDueAsc")
+        : t("tasks.sortDueDesc")
+      : dir === "asc"
+        ? t("tasks.sortAsc")
+        : t("tasks.sortDesc");
+
+  return `
+    <div class="sort-bar">
+      <span class="sort-ic" aria-hidden="true">${icons.sort}</span>
+      <select id="task-sort-select" class="sort-select" aria-label="${t("tasks.sortAria")}">
+        <option value="priority" ${by === "priority" ? "selected" : ""}>${t("tasks.sortPriority")}</option>
+        <option value="due" ${by === "due" ? "selected" : ""}>${t("tasks.sortDue")}</option>
+        <option value="time" ${by === "time" ? "selected" : ""}>${t("tasks.sortTime")}</option>
+      </select>
+      <button type="button" id="task-sort-dir" class="sort-dir-btn" title="${esc(dirLabel)}" aria-label="${esc(dirLabel)}">${dir === "asc" ? icons.arrowUp : icons.arrowDown}</button>
+    </div>
+  `;
+}
+
+function bindSortBar(container) {
+  const select = container.querySelector("#task-sort-select");
+  if (select) {
+    select.addEventListener("change", () => setTaskSort(select.value));
+  }
+  const dirBtn = container.querySelector("#task-sort-dir");
+  if (dirBtn) {
+    dirBtn.addEventListener("click", () => toggleTaskSortDir());
+  }
+}
+
 export function renderProjectView(container) {
   cleanupVirtualList();
   const project = store.projects.find((p) => p.id === store.activeProjectId);
@@ -160,13 +212,16 @@ export function renderProjectView(container) {
   container.innerHTML = `
     <div class="page-head">
       <h1><i class="dot" style="background:${esc(project.color)}"></i> ${esc(project.name)}</h1>
+      ${renderSortBar()}
     </div>
     <div class="add">
-      <input id="new-task-input" placeholder="${t("tasks.newTaskPlaceholder")}" aria-label="${t("tasks.newTaskPlaceholder")}" />
+      <input id="new-task-input" placeholder="${t("tasks.newTaskPlaceholder")}" aria-label="${t("tasks.newTaskPlaceholder")}" autocomplete="off" />
       <button id="new-task-btn" class="pri">${t("common.add")}</button>
     </div>
     <div id="task-list-host"></div>
   `;
+
+  bindSortBar(container);
 
   const input = container.querySelector("#new-task-input");
   const submit = async () => {
@@ -183,7 +238,7 @@ export function renderProjectView(container) {
   });
   container.querySelector("#new-task-btn").addEventListener("click", submit);
 
-  renderTasksInto(container, container.querySelector("#task-list-host"), store.tasks, {
+  renderTasksInto(container, container.querySelector("#task-list-host"), sortTasks(store.tasks, store.taskSort), {
     showProject: false,
     emptyText: t("tasks.emptyProject"),
   });
@@ -197,12 +252,17 @@ export function renderMyTasksView(container) {
   container.innerHTML = `
     <div class="page-head">
       <h1>${t("nav.mine")}</h1>
-      <span class="m">${esc(t("tasks.mineSummary", { open: openCount, time: fmtMinutes(totalMinutes) }))}</span>
+      <div class="page-head-right">
+        <span class="m">${esc(t("tasks.mineSummary", { open: openCount, time: fmtMinutes(totalMinutes) }))}</span>
+        ${renderSortBar()}
+      </div>
     </div>
     <div id="task-list-host"></div>
   `;
 
-  renderTasksInto(container, container.querySelector("#task-list-host"), store.tasks, {
+  bindSortBar(container);
+
+  renderTasksInto(container, container.querySelector("#task-list-host"), sortTasks(store.tasks, store.taskSort), {
     showProject: true,
     emptyText: t("tasks.emptyMine"),
   });

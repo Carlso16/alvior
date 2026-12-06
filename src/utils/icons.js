@@ -28,6 +28,12 @@ export const icons = {
   users: svg('<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', 15),
   archive: svg('<rect x="2" y="4" width="20" height="5" rx="1"/><path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/>', 15),
   upload: svg('<path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M5 4h14"/>', 14),
+  palette: svg('<circle cx="13.5" cy="6.5" r=".7" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".7" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".7" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".7" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16c3.3 0 6-2.7 6-6 0-5-4.5-8.6-10-8.6Z"/>', 14),
+  sort: svg('<path d="M3 6h18"/><path d="M6 12h12"/><path d="M10 18h4"/>', 14),
+  arrowUp: svg('<path d="M12 19V5"/><path d="m6 11 6-6 6 6"/>', 13),
+  arrowDown: svg('<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>', 13),
+  checkSquare: svg('<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8.5 12.2 2.4 2.4 4.8-5.2"/>', 13),
+  checkSm: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>', 11),
 };
 
 export function priorityIcon(level) {

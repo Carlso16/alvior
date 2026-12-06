@@ -95,6 +95,21 @@ const MIGRATIONS = [
       `ALTER TABLE folders ADD COLUMN color TEXT NOT NULL DEFAULT '#64748b'`,
     ],
   },
+  {
+    version: 5,
+    statements: [
+      `ALTER TABLE folders ADD COLUMN position INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE projects ADD COLUMN position INTEGER NOT NULL DEFAULT 0`,
+      `UPDATE folders SET position = (
+        SELECT COUNT(*) FROM folders f2
+        WHERE f2.name < folders.name OR (f2.name = folders.name AND f2.id < folders.id)
+      )`,
+      `UPDATE projects SET position = (
+        SELECT COUNT(*) FROM projects p2
+        WHERE COALESCE(p2.folder_id, -1) = COALESCE(projects.folder_id, -1) AND p2.id < projects.id
+      )`,
+    ],
+  },
 ];
 
 export async function runMigrations(db) {

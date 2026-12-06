@@ -17,6 +17,8 @@ import {
   listTasksByProject,
   listUsers,
   moveProjectToFolder,
+  placeProjectInOrder,
+  reorderFolders as dbReorderFolders,
   startActiveTimer,
   updateFolder,
   updateProject,
@@ -24,10 +26,32 @@ import {
 } from "../db/client.js";
 import { today } from "../utils/format.js";
 
+const SORT_STORAGE_KEY = "taskflow-task-sort";
+const VALID_SORT_BY = new Set(["priority", "due", "time"]);
+
+function loadSavedSort() {
+  try {
+    const raw = localStorage.getItem(SORT_STORAGE_KEY);
+    if (!raw) return { by: "priority", dir: "desc" };
+    const parsed = JSON.parse(raw);
+    const by = VALID_SORT_BY.has(parsed?.by) ? parsed.by : "priority";
+    const dir = parsed?.dir === "asc" || parsed?.dir === "desc" ? parsed.dir : defaultDirFor(by);
+    return { by, dir };
+  } catch {
+    return { by: "priority", dir: "desc" };
+  }
+}
+
+export function defaultDirFor(by) {
+  return by === "due" ? "asc" : "desc";
+}
+
 export const store = {
   view: "project", // "project" | "mine" | "stats"
   activeProjectId: null,
   selectedTaskId: null,
+  focusedFolderId: null,
+  taskSort: loadSavedSort(), // { by: "priority" | "due" | "time", dir: "asc" | "desc" }
   folders: [],
   collapsedFolders: new Set(),
   projects: [],
@@ -84,6 +108,7 @@ export async function selectProject(projectId) {
   store.view = "project";
   store.activeProjectId = projectId;
   store.selectedTaskId = null;
+  store.focusedFolderId = null;
   store.tasks = await listTasksByProject(projectId);
   notify();
 }
@@ -91,6 +116,7 @@ export async function selectProject(projectId) {
 export async function setView(view) {
   store.view = view;
   store.selectedTaskId = null;
+  store.focusedFolderId = null;
   await refreshCurrentTasks();
   notify();
 }
@@ -100,8 +126,32 @@ export function setAnalyticsFilter(patch) {
   notify();
 }
 
+export function setTaskSort(by, dir = null) {
+  const nextBy = VALID_SORT_BY.has(by) ? by : "priority";
+  const nextDir = dir === "asc" || dir === "desc" ? dir : defaultDirFor(nextBy);
+  store.taskSort = { by: nextBy, dir: nextDir };
+  try {
+    localStorage.setItem(SORT_STORAGE_KEY, JSON.stringify(store.taskSort));
+  } catch {
+    // Ignorar si storage no esta disponible
+  }
+  notify();
+}
+
+export function toggleTaskSortDir() {
+  const nextDir = store.taskSort.dir === "asc" ? "desc" : "asc";
+  setTaskSort(store.taskSort.by, nextDir);
+}
+
 export function selectTask(taskId) {
   store.selectedTaskId = taskId;
+  if (taskId != null) store.focusedFolderId = null;
+  notify();
+}
+
+export function setFocusedFolder(folderId) {
+  if (store.focusedFolderId === folderId) return;
+  store.focusedFolderId = folderId;
   notify();
 }
 
@@ -110,6 +160,7 @@ export async function openActiveTimerTask() {
   if (!timer) return;
   store.view = "project";
   store.activeProjectId = timer.project_id;
+  store.focusedFolderId = null;
   store.tasks = await listTasksByProject(timer.project_id);
   store.selectedTaskId = timer.task_id;
   notify();
@@ -127,9 +178,27 @@ export async function editFolder(id, data) {
   notify();
 }
 
+export async function reorderFolder(folderId, targetIndex) {
+  const currentIds = store.folders.map((f) => f.id);
+  const fromIdx = currentIds.indexOf(folderId);
+  if (fromIdx === -1) return;
+
+  const without = currentIds.filter((id) => id !== folderId);
+  const clamped = Math.max(0, Math.min(targetIndex, without.length));
+  without.splice(clamped, 0, folderId);
+
+  const unchanged = without.every((id, idx) => id === currentIds[idx]);
+  if (unchanged) return;
+
+  await dbReorderFolders(without);
+  store.folders = await listFolders();
+  notify();
+}
+
 export async function removeFolder(id) {
   await deleteFolder(id);
   store.collapsedFolders.delete(id);
+  if (store.focusedFolderId === id) store.focusedFolderId = null;
   if (store.analyticsFilter.scope === `folder:${id}`) {
     store.analyticsFilter.scope = "all";
   }
@@ -140,6 +209,7 @@ export async function removeFolder(id) {
 }
 
 export function toggleFolderCollapsed(id) {
+  store.focusedFolderId = id;
   if (store.collapsedFolders.has(id)) {
     store.collapsedFolders.delete(id);
   } else {
@@ -168,6 +238,40 @@ export async function moveProject(id, folderId = null) {
   await moveProjectToFolder(id, folderId);
   store.projects = await listProjects();
   if (folderId) store.collapsedFolders.delete(folderId);
+  notify();
+}
+
+export async function placeProject(projectId, targetFolderId = null, targetIndex = null) {
+  const project = store.projects.find((p) => p.id === projectId);
+  if (!project) return;
+
+  const sourceFid = project.folder_id ?? null;
+  const destFid = targetFolderId ?? null;
+
+  const currentDestIds = store.projects
+    .filter((p) => (p.folder_id ?? null) === destFid)
+    .map((p) => p.id);
+  const without = currentDestIds.filter((id) => id !== projectId);
+  const insertAt =
+    targetIndex == null ? without.length : Math.max(0, Math.min(targetIndex, without.length));
+  const nextDestIds = [...without.slice(0, insertAt), projectId, ...without.slice(insertAt)];
+
+  const unchanged =
+    sourceFid === destFid &&
+    nextDestIds.length === currentDestIds.length &&
+    nextDestIds.every((id, idx) => id === currentDestIds[idx]);
+  if (unchanged) return;
+
+  const sourceRemaining =
+    sourceFid !== destFid
+      ? store.projects
+          .filter((p) => (p.folder_id ?? null) === sourceFid && p.id !== projectId)
+          .map((p) => p.id)
+      : null;
+
+  await placeProjectInOrder(destFid, nextDestIds, sourceRemaining, projectId);
+  store.projects = await listProjects();
+  if (destFid != null) store.collapsedFolders.delete(destFid);
   notify();
 }
 
@@ -245,6 +349,7 @@ export async function reloadAfterRestore() {
   store.view = "project";
   store.activeProjectId = null;
   store.selectedTaskId = null;
+  store.focusedFolderId = null;
   store.collapsedFolders.clear();
   store.analyticsFilter = { scope: "all", dateFrom: "", dateTo: "" };
   await initStore();

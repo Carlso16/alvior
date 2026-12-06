@@ -22,12 +22,19 @@ import {
   store,
   toggleTimer,
 } from "../state/store.js";
+import {
+  countChecklist,
+  serializeDescription,
+  splitDescription,
+} from "../utils/checklist.js";
 import { dueCountdown, esc, fmtBytes, fmtElapsed, fmtMinutes } from "../utils/format.js";
 import { icons, priorityIcon } from "../utils/icons.js";
-import { openPreviewModal, openQuickUserModal } from "./modals.js";
+import { openConfirmModal, openPreviewModal, openQuickUserModal } from "./modals.js";
 
 let renderToken = 0;
 let showTimeHistory = false;
+let checklistOpen = false;
+let focusChecklistInputAfterRender = false;
 let drawerCache = {
   taskId: null,
   totalMinutes: null,
@@ -349,7 +356,8 @@ function renderTimeSection(container, entries) {
     </div>
   `;
 
-  wrap.querySelector("#dr-time-history-toggle").addEventListener("click", () => {
+  wrap.querySelector("#dr-time-history-toggle").addEventListener("click", (e) => {
+    e.stopPropagation();
     showTimeHistory = !showTimeHistory;
     renderTimeSection(container, entries);
   });
@@ -362,22 +370,244 @@ function renderTimeSection(container, entries) {
   });
 }
 
+function renderDescriptionInner(task) {
+  const { notes, items } = splitDescription(task.description);
+  const total = items.length;
+  const done = items.filter((it) => it.checked).length;
+  const showChecklist = total > 0 || checklistOpen;
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  const noteLines = notes ? notes.split("\n").length : 1;
+  const rows = Math.max(3, Math.min(8, noteLines + 1));
+
+  return `
+    <div class="desc-head">
+      <span class="desc-head-title">${t("drawer.description")}</span>
+      ${
+        !showChecklist
+          ? `<button type="button" id="dr-cl-open" class="desc-act-btn" title="${t("drawer.addChecklist")}">
+              ${icons.checkSquare}<span>${t("drawer.addChecklist")}</span>
+            </button>`
+          : ""
+      }
+    </div>
+    <div class="desc-card">
+      <textarea id="dr-desc" class="desc-textarea" rows="${rows}" placeholder="${t("drawer.descPlaceholder")}" aria-label="${t("drawer.descAria")}">${esc(notes)}</textarea>
+      ${
+        showChecklist
+          ? `
+            <div class="cl-section">
+              <div class="cl-head">
+                <span class="cl-head-left">
+                  ${icons.checkSquare}
+                  <span>${t("drawer.checklistTitle")}</span>
+                  ${total > 0 ? `<span class="cl-pill ${done === total ? "is-all-done" : ""}">${done}/${total}</span>` : ""}
+                </span>
+                ${
+                  total === 0
+                    ? `<button type="button" id="dr-cl-close" class="cl-head-close" title="${t("common.close")}" aria-label="${t("common.close")}">${icons.close}</button>`
+                    : ""
+                }
+              </div>
+              ${
+                total > 0
+                  ? `<div class="cl-progress" aria-hidden="true">
+                      <div class="cl-progress-fill ${done === total ? "is-all-done" : ""}" style="width:${pct}%"></div>
+                    </div>`
+                  : ""
+              }
+              ${
+                total > 0
+                  ? `<div class="cl-list">
+                      ${items
+                        .map(
+                          (it, idx) => `
+                            <div class="cl-item ${it.checked ? "is-checked" : ""}">
+                              <label class="cl-check-wrap" title="${it.checked ? t("drawer.uncheckItem") : t("drawer.checkItem")}">
+                                <input type="checkbox" class="cl-checkbox" data-cl-toggle="${idx}" ${it.checked ? "checked" : ""} />
+                                <span class="cl-box" aria-hidden="true">${icons.checkSm}</span>
+                              </label>
+                              <input type="text" class="cl-item-input" data-cl-edit="${idx}" value="${esc(it.text)}" autocomplete="off" aria-label="${esc(t("drawer.checklistItemAria"))}" />
+                              <button type="button" class="cl-del" data-cl-del="${idx}" title="${t("drawer.removeChecklistItem")}" aria-label="${t("drawer.removeChecklistItem")}">${icons.close}</button>
+                            </div>
+                          `
+                        )
+                        .join("")}
+                    </div>`
+                  : ""
+              }
+              <div class="cl-add-row">
+                <span class="cl-add-ic" aria-hidden="true">${icons.plus}</span>
+                <input id="dr-cl-add" class="cl-add-input" placeholder="${t("drawer.addChecklistPlaceholder")}" aria-label="${t("drawer.addChecklistPlaceholder")}" autocomplete="off" />
+                <button type="button" id="dr-cl-add-btn" class="cl-add-btn" title="${t("common.add")}">${t("common.add")}</button>
+              </div>
+            </div>
+          `
+          : ""
+      }
+    </div>
+  `;
+}
+
+function bindDescriptionSection(drawer, task) {
+  const wrap = drawer.querySelector("#dr-desc-wrap");
+  if (!wrap) return;
+
+  const { notes, items } = splitDescription(task.description);
+  const ta = wrap.querySelector("#dr-desc");
+
+  const getCurrentNotes = () => (ta ? ta.value : notes);
+
+  const commit = (nextNotes, nextItems) => {
+    const serialized = serializeDescription(nextNotes, nextItems);
+    if (serialized !== task.description) {
+      patchTask(task.id, "description", serialized);
+    }
+  };
+
+  if (ta) {
+    ta.addEventListener("blur", () => {
+      commit(ta.value, items);
+    });
+  }
+
+  const openClBtn = wrap.querySelector("#dr-cl-open");
+  if (openClBtn) {
+    openClBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      checklistOpen = true;
+      wrap.innerHTML = renderDescriptionInner({
+        ...task,
+        description: serializeDescription(getCurrentNotes(), items),
+      });
+      bindDescriptionSection(drawer, task);
+      wrap.querySelector("#dr-cl-add")?.focus();
+    });
+  }
+
+  const closeClBtn = wrap.querySelector("#dr-cl-close");
+  if (closeClBtn) {
+    closeClBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      checklistOpen = false;
+      wrap.innerHTML = renderDescriptionInner({
+        ...task,
+        description: serializeDescription(getCurrentNotes(), items),
+      });
+      bindDescriptionSection(drawer, task);
+    });
+  }
+
+  wrap.querySelectorAll("[data-cl-toggle]").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      const idx = Number(cb.dataset.clToggle);
+      const nextItems = items.map((it, i) => (i === idx ? { ...it, checked: cb.checked } : it));
+      commit(getCurrentNotes(), nextItems);
+    });
+  });
+
+  wrap.querySelectorAll("[data-cl-edit]").forEach((input) => {
+    const idx = Number(input.dataset.clEdit);
+    const original = items[idx]?.text ?? "";
+
+    const saveItemText = () => {
+      const val = input.value.trim();
+      if (val === original) {
+        input.value = original;
+        return;
+      }
+      if (!val) {
+        const nextItems = items.filter((_, i) => i !== idx);
+        if (nextItems.length === 0) checklistOpen = false;
+        commit(getCurrentNotes(), nextItems);
+        return;
+      }
+      const nextItems = items.map((it, i) => (i === idx ? { ...it, text: val } : it));
+      commit(getCurrentNotes(), nextItems);
+    };
+
+    input.addEventListener("blur", saveItemText);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        input.blur();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        input.value = original;
+        input.blur();
+      }
+    });
+  });
+
+  wrap.querySelectorAll("[data-cl-del]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const idx = Number(btn.dataset.clDel);
+      const nextItems = items.filter((_, i) => i !== idx);
+      if (nextItems.length === 0) checklistOpen = false;
+      commit(getCurrentNotes(), nextItems);
+    });
+  });
+
+  const addInput = wrap.querySelector("#dr-cl-add");
+  const addBtn = wrap.querySelector("#dr-cl-add-btn");
+  if (addInput) {
+    if (focusChecklistInputAfterRender) {
+      focusChecklistInputAfterRender = false;
+      addInput.focus();
+    }
+
+    const submitNewItem = () => {
+      const val = addInput.value.trim();
+      if (!val) return;
+      addInput.value = "";
+      checklistOpen = true;
+      focusChecklistInputAfterRender = true;
+      commit(getCurrentNotes(), [...items, { checked: false, text: val }]);
+    };
+
+    addInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitNewItem();
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        addInput.value = "";
+        addInput.blur();
+      }
+    });
+
+    if (addBtn) {
+      addBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        submitNewItem();
+      });
+    }
+  }
+}
+
 export function renderTaskDrawer() {
   const drawer = document.getElementById("dr");
   const task = store.selectedTaskId ? store.tasks.find((t) => t.id === store.selectedTaskId) : null;
 
   if (!task) {
     resetDrawerCache();
+    checklistOpen = false;
+    focusChecklistInputAfterRender = false;
     drawer.hidden = true;
     drawer.innerHTML = "";
     return;
   }
 
   const isSameTask = drawerCache.taskId === task.id;
+  const prevScrollTop = isSameTask ? drawer.scrollTop : 0;
   if (!isSameTask) {
     resetDrawerCache();
     drawerCache.taskId = task.id;
     showTimeHistory = false;
+    checklistOpen = false;
+    focusChecklistInputAfterRender = false;
   }
 
   const token = ++renderToken;
@@ -426,7 +656,7 @@ export function renderTaskDrawer() {
         ${dueInfo ? `<span class="due-pill ${dueInfo.tone}">${esc(dueInfo.text)}</span>` : ""}
       </div>
     </div>
-    <textarea id="dr-desc" rows="3" style="width:100%" placeholder="${t("drawer.descPlaceholder")}" aria-label="${t("drawer.descAria")}">${esc(task.description)}</textarea>
+    <div id="dr-desc-wrap" class="desc-wrap">${renderDescriptionInner(task)}</div>
 
     <div class="sec sec-row">
       <span class="sec-title">${t("drawer.time")} <span class="m">${fmtMinutes(task.total_minutes)}</span></span>
@@ -440,14 +670,14 @@ export function renderTaskDrawer() {
     </div>
     <div class="time-entry-bar">
       <label class="unit-input" title="${t("drawer.hours")}">
-        <input id="dr-time-hours" type="number" min="0" max="999" placeholder="0" aria-label="${t("drawer.hours")}" />
+        <input id="dr-time-hours" type="number" min="0" max="999" placeholder="0" autocomplete="off" aria-label="${t("drawer.hours")}" />
         <span>h</span>
       </label>
       <label class="unit-input" title="${t("drawer.minutes")}">
-        <input id="dr-time-min" type="number" min="0" max="59" placeholder="0" aria-label="${t("drawer.minutes")}" />
+        <input id="dr-time-min" type="number" min="0" max="59" placeholder="0" autocomplete="off" aria-label="${t("drawer.minutes")}" />
         <span>m</span>
       </label>
-      <input id="dr-time-note" class="time-note-input" placeholder="${t("drawer.notePlaceholder")}" aria-label="${t("drawer.noteAria")}" />
+      <input id="dr-time-note" class="time-note-input" placeholder="${t("drawer.notePlaceholder")}" aria-label="${t("drawer.noteAria")}" autocomplete="off" />
       <button type="button" id="dr-time-add" class="pri">${t("common.add")}</button>
     </div>
     <div id="dr-time-history-wrap"></div>
@@ -471,7 +701,13 @@ export function renderTaskDrawer() {
   `;
 
   drawer.querySelector("#dr-close").addEventListener("click", () => selectTask(null));
-  drawer.querySelector("#dr-delete").addEventListener("click", () => removeTask(task.id));
+  drawer.querySelector("#dr-delete").addEventListener("click", () => {
+    openConfirmModal({
+      title: t("drawer.deleteTask"),
+      message: t("drawer.deleteTaskMsg", { title: task.title }),
+      onConfirm: () => removeTask(task.id),
+    });
+  });
 
   const titleEl = drawer.querySelector("#dr-title");
   titleEl.addEventListener("blur", () => {
@@ -499,9 +735,7 @@ export function renderTaskDrawer() {
   drawer.querySelector("#dr-due").addEventListener("change", (e) => {
     patchTask(task.id, "due_date", e.target.value || null);
   });
-  drawer.querySelector("#dr-desc").addEventListener("blur", (e) => {
-    if (e.target.value !== task.description) patchTask(task.id, "description", e.target.value);
-  });
+  bindDescriptionSection(drawer, task);
 
   drawer.querySelector("#dr-add-user").addEventListener("click", () => {
     openQuickUserModal({
@@ -622,4 +856,8 @@ export function renderTaskDrawer() {
   loadDetails().catch((err) => {
     console.error("Error cargando detalles de tarea:", err);
   });
+
+  if (isSameTask && prevScrollTop > 0) {
+    drawer.scrollTop = prevScrollTop;
+  }
 }

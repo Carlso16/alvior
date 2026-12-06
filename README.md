@@ -8,7 +8,7 @@
 
 </div>
 
-**Taskflow** is an open-source, 100% offline desktop app for organizing and tracking time on your projects, duties, and tasks — built with a strong focus on speed, clarity, and staying lightweight (**< 80 MB RAM** idle, **~2 MB** Windows installer, zero telemetry, zero remote dependencies).
+**Taskflow** is an open-source, 100% offline desktop app for organizing and tracking time on your projects and duties — built with a strong focus on speed, clarity, and staying lightweight (**< 80 MB RAM** idle, **~2 MB** Windows installer, zero telemetry, zero remote dependencies).
 
 ---
 

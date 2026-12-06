@@ -1,11 +1,21 @@
 import "./styles.css";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { renderAnalyticsView } from "./components/analytics.js";
+import { openConfirmModal } from "./components/modals.js";
 import { renderSidebar } from "./components/sidebar.js";
 import { renderTaskDrawer } from "./components/task-drawer.js";
 import { cleanupVirtualList, renderMyTasksView, renderProjectView } from "./components/task-list.js";
 import { onLangChange, t } from "./i18n/index.js";
-import { initStore, selectTask, store, subscribe } from "./state/store.js";
+import {
+  initStore,
+  removeFolder,
+  removeProject,
+  removeTask,
+  selectTask,
+  setFocusedFolder,
+  store,
+  subscribe,
+} from "./state/store.js";
 import { fmtElapsed } from "./utils/format.js";
 
 let timerTickId = null;
@@ -62,26 +72,209 @@ function render() {
 subscribe(render);
 onLangChange(render);
 
-document.addEventListener("click", (e) => {
-  if (!store.selectedTaskId) return;
-  const target = e.target;
-  if (!(target instanceof Element)) return;
-  if (
-    target.closest("#dr") ||
-    target.closest("[data-task-id]") ||
-    target.closest("#modal-root") ||
-    target.closest("#sb-timer-open")
-  ) {
-    return;
+const TEXT_INPUT_TYPES = new Set(["text", "search", "url", "tel", "email", "password", "number"]);
+
+function isTextEditableElement(el) {
+  if (!(el instanceof Element)) return false;
+  if (el instanceof HTMLTextAreaElement) return true;
+  if (el instanceof HTMLInputElement) {
+    return TEXT_INPUT_TYPES.has((el.type || "text").toLowerCase());
   }
-  selectTask(null);
+  if (el instanceof HTMLElement && el.isContentEditable) return true;
+  return Boolean(el.closest('[contenteditable="true"], [contenteditable=""]'));
+}
+
+function isInteractiveInput(el) {
+  if (!(el instanceof Element)) return false;
+  const tag = el.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  return isTextEditableElement(el);
+}
+
+function resolveDeleteTarget() {
+  const active = document.activeElement instanceof Element ? document.activeElement : null;
+
+  const folderEl = active?.closest("[data-toggle-folder]");
+  if (folderEl) {
+    const folder = store.folders.find((f) => f.id === Number(folderEl.dataset.toggleFolder));
+    if (folder) return { kind: "folder", item: folder };
+  }
+
+  const projectEl = active?.closest("[data-project-id]");
+  if (projectEl) {
+    const project = store.projects.find((p) => p.id === Number(projectEl.dataset.projectId));
+    if (project) return { kind: "project", item: project };
+  }
+
+  const taskEl = active?.closest("[data-task-id]");
+  if (taskEl) {
+    const task = store.tasks.find((tItem) => tItem.id === Number(taskEl.dataset.taskId));
+    if (task) return { kind: "task", item: task };
+  }
+
+  if (store.selectedTaskId != null) {
+    const task = store.tasks.find((tItem) => tItem.id === store.selectedTaskId);
+    if (task) return { kind: "task", item: task };
+  }
+
+  if (store.focusedFolderId != null) {
+    const folder = store.folders.find((f) => f.id === store.focusedFolderId);
+    if (folder) return { kind: "folder", item: folder };
+  }
+
+  if (store.view === "project" && store.activeProjectId != null) {
+    const project = store.projects.find((p) => p.id === store.activeProjectId);
+    if (project) return { kind: "project", item: project };
+  }
+
+  return null;
+}
+
+document.addEventListener("contextmenu", (e) => {
+  if (!isTextEditableElement(e.target)) {
+    e.preventDefault();
+  }
+});
+
+const DRAWER_KEEP_OPEN_SELECTOR = [
+  "#dr",
+  "#modal-root",
+  "[data-task-id]",
+  ".sort-bar",
+  ".add",
+  ".timer-pill",
+  ".tools",
+  "[data-toggle-folder]",
+  ".sb-section-acts",
+  ".nav-act",
+].join(", ");
+
+function isProtectedPath(target, path) {
+  if (target instanceof Element && target.closest(DRAWER_KEEP_OPEN_SELECTOR)) {
+    return true;
+  }
+  const dr = document.getElementById("dr");
+  const modal = document.getElementById("modal-root");
+  if (Array.isArray(path)) {
+    for (const node of path) {
+      if (node === dr || node === modal) return true;
+      if (node instanceof Element && node.matches(DRAWER_KEEP_OPEN_SELECTOR)) return true;
+    }
+  }
+  return false;
+}
+
+let pointerState = {
+  active: false,
+  protected: true,
+  x: 0,
+  y: 0,
+};
+
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    const modal = document.getElementById("modal-root");
+    const modalOpen = Boolean(modal && !modal.hidden);
+    const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+    pointerState = {
+      active: e.button === 0,
+      protected:
+        e.button !== 0 ||
+        modalOpen ||
+        document.body.classList.contains("is-sb-dragging") ||
+        isProtectedPath(e.target, path),
+      x: e.clientX,
+      y: e.clientY,
+    };
+  },
+  true
+);
+
+document.addEventListener("click", (e) => {
+  const target = e.target;
+  const down = pointerState;
+  pointerState = { active: false, protected: true, x: 0, y: 0 };
+
+  if (!(target instanceof Element)) return;
+
+  const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+  const modal = document.getElementById("modal-root");
+  const modalOpen = Boolean(modal && !modal.hidden);
+
+  const shouldCloseDrawer =
+    Boolean(store.selectedTaskId) &&
+    !modalOpen &&
+    !e.defaultPrevented &&
+    down.active &&
+    !down.protected &&
+    e.button === 0 &&
+    e.detail > 0 &&
+    Math.hypot(e.clientX - down.x, e.clientY - down.y) < 6 &&
+    target.isConnected &&
+    !isProtectedPath(target, path);
+
+  if (
+    store.focusedFolderId != null &&
+    target.isConnected &&
+    !target.closest("[data-toggle-folder]") &&
+    !target.closest("#modal-root")
+  ) {
+    setFocusedFolder(null);
+  }
+
+  if (shouldCloseDrawer) {
+    selectTask(null);
+  }
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || !store.selectedTaskId) return;
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    return;
+  }
+
   const modal = document.getElementById("modal-root");
   if (modal && !modal.hidden) return;
-  selectTask(null);
+
+  if (e.key === "Escape" && store.selectedTaskId) {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest("#dr") && isInteractiveInput(active)) {
+      e.preventDefault();
+      active.blur();
+      return;
+    }
+    selectTask(null);
+    return;
+  }
+
+  if (e.key !== "Delete" && e.key !== "Backspace") return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (isInteractiveInput(e.target) || isInteractiveInput(document.activeElement)) return;
+
+  const target = resolveDeleteTarget();
+  if (!target) return;
+
+  e.preventDefault();
+  if (target.kind === "task") {
+    openConfirmModal({
+      title: t("drawer.deleteTask"),
+      message: t("drawer.deleteTaskMsg", { title: target.item.title }),
+      onConfirm: () => removeTask(target.item.id),
+    });
+  } else if (target.kind === "folder") {
+    openConfirmModal({
+      title: t("nav.deleteFolder"),
+      message: t("nav.deleteFolderMsg", { name: target.item.name }),
+      onConfirm: () => removeFolder(target.item.id),
+    });
+  } else if (target.kind === "project") {
+    openConfirmModal({
+      title: t("nav.deleteProject"),
+      message: t("nav.deleteProjectMsg", { name: target.item.name }),
+      onConfirm: () => removeProject(target.item.id),
+    });
+  }
 });
 
 function revealMainWindow() {

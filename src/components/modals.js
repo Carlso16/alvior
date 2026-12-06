@@ -1,11 +1,13 @@
 import { t } from "../i18n/index.js";
-import { esc, PROJECT_COLORS } from "../utils/format.js";
+import { DEFAULT_PROJECT_COLOR, esc } from "../utils/format.js";
 import { icons } from "../utils/icons.js";
+import { bindColorPicker, renderColorPicker } from "./color-picker.js";
 
 let activeModalCleanup = null;
 
 function getFocusable(container) {
-  return [...container.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+  return [...container.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    .filter((el) => !el.closest("[hidden]"));
 }
 
 function closeModal() {
@@ -44,12 +46,18 @@ function bindDialogLifecycle(root, onExtraClose) {
   };
 
   document.addEventListener("keydown", onKeyDown);
+  let pointerDownOnBackdrop = false;
+  root.onpointerdown = (e) => {
+    pointerDownOnBackdrop = e.target === root;
+  };
   root.onclick = (e) => {
-    if (e.target === root) closeModal();
+    if (pointerDownOnBackdrop && e.target === root) closeModal();
+    pointerDownOnBackdrop = false;
   };
 
   activeModalCleanup = () => {
     document.removeEventListener("keydown", onKeyDown);
+    root.onpointerdown = null;
     root.onclick = null;
     if (onExtraClose) onExtraClose();
     if (prevFocus && prevFocus.isConnected) prevFocus.focus();
@@ -59,22 +67,21 @@ function bindDialogLifecycle(root, onExtraClose) {
 export function openProjectModal({
   title,
   initialName = "",
-  initialColor = PROJECT_COLORS[0],
+  initialColor = DEFAULT_PROJECT_COLOR,
   initialFolderId = null,
   folders = [],
   onSave,
 }) {
   closeModal();
   const root = document.getElementById("modal-root");
-  let selectedColor = initialColor;
 
   root.innerHTML = `
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <h3 id="modal-title">${esc(title)}</h3>
-      <form id="project-form">
+      <form id="project-form" autocomplete="off">
         <div class="modal-field">
           <label for="project-name">${t("modal.name")}</label>
-          <input id="project-name" value="${esc(initialName)}" placeholder="${t("modal.projectPlaceholder")}" required autofocus />
+          <input id="project-name" value="${esc(initialName)}" placeholder="${t("modal.projectPlaceholder")}" autocomplete="off" required autofocus />
         </div>
         ${
           folders.length > 0
@@ -92,15 +99,7 @@ export function openProjectModal({
               </div>`
             : ""
         }
-        <div class="modal-field">
-          <label>${t("modal.color")}</label>
-          <div class="color-grid">
-            ${PROJECT_COLORS.map(
-              (c) =>
-                `<button type="button" class="color-opt ${c === selectedColor ? "selected" : ""}" data-color="${c}" style="background:${c}" title="${c}" aria-label="${esc(t("modal.colorAria", { color: c }))}"></button>`
-            ).join("")}
-          </div>
-        </div>
+        ${renderColorPicker({ initialColor, previewKind: "dot" })}
         <div id="modal-error" class="m late" style="margin-top:8px;white-space:normal" hidden></div>
         <div class="modal-actions">
           <button type="button" id="modal-cancel">${t("common.cancel")}</button>
@@ -115,15 +114,9 @@ export function openProjectModal({
   const input = root.querySelector("#project-name");
   const folderSelect = root.querySelector("#project-folder");
   const errorEl = root.querySelector("#modal-error");
+  const colorPicker = bindColorPicker(root, { initialColor, previewKind: "dot" });
   input.focus();
   input.select();
-
-  root.querySelectorAll(".color-opt").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      selectedColor = btn.dataset.color;
-      root.querySelectorAll(".color-opt").forEach((b) => b.classList.toggle("selected", b === btn));
-    });
-  });
 
   root.querySelector("#modal-cancel").addEventListener("click", closeModal);
 
@@ -134,37 +127,28 @@ export function openProjectModal({
     const folderId = folderSelect && folderSelect.value ? Number(folderSelect.value) : null;
     errorEl.hidden = true;
     try {
-      await onSave({ name, color: selectedColor, folderId });
+      await onSave({ name, color: colorPicker.getColor(), folderId });
       closeModal();
     } catch (err) {
-      errorEl.textContent = String(err);
+      errorEl.textContent = err instanceof Error ? err.message : String(err);
       errorEl.hidden = false;
     }
   });
 }
 
-export function openFolderModal({ title, initialName = "", initialColor = PROJECT_COLORS[0], onSave }) {
+export function openFolderModal({ title, initialName = "", initialColor = DEFAULT_PROJECT_COLOR, onSave }) {
   closeModal();
   const root = document.getElementById("modal-root");
-  let selectedColor = initialColor;
 
   root.innerHTML = `
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <h3 id="modal-title">${esc(title)}</h3>
-      <form id="folder-form">
+      <form id="folder-form" autocomplete="off">
         <div class="modal-field">
           <label for="folder-name">${t("modal.folderName")}</label>
-          <input id="folder-name" value="${esc(initialName)}" placeholder="${t("modal.folderPlaceholder")}" required autofocus />
+          <input id="folder-name" value="${esc(initialName)}" placeholder="${t("modal.folderPlaceholder")}" autocomplete="off" required autofocus />
         </div>
-        <div class="modal-field">
-          <label>${t("modal.color")}</label>
-          <div class="color-grid">
-            ${PROJECT_COLORS.map(
-              (c) =>
-                `<button type="button" class="color-opt ${c === selectedColor ? "selected" : ""}" data-color="${c}" style="background:${c}" title="${c}" aria-label="${esc(t("modal.colorAria", { color: c }))}"></button>`
-            ).join("")}
-          </div>
-        </div>
+        ${renderColorPicker({ initialColor, previewKind: "folder" })}
         <div id="modal-error" class="m late" style="margin-top:8px;white-space:normal" hidden></div>
         <div class="modal-actions">
           <button type="button" id="modal-cancel">${t("common.cancel")}</button>
@@ -178,15 +162,9 @@ export function openFolderModal({ title, initialName = "", initialColor = PROJEC
 
   const input = root.querySelector("#folder-name");
   const errorEl = root.querySelector("#modal-error");
+  const colorPicker = bindColorPicker(root, { initialColor, previewKind: "folder" });
   input.focus();
   input.select();
-
-  root.querySelectorAll(".color-opt").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      selectedColor = btn.dataset.color;
-      root.querySelectorAll(".color-opt").forEach((b) => b.classList.toggle("selected", b === btn));
-    });
-  });
 
   root.querySelector("#modal-cancel").addEventListener("click", closeModal);
 
@@ -196,10 +174,10 @@ export function openFolderModal({ title, initialName = "", initialColor = PROJEC
     if (!name) return;
     errorEl.hidden = true;
     try {
-      await onSave({ name, color: selectedColor });
+      await onSave({ name, color: colorPicker.getColor() });
       closeModal();
     } catch (err) {
-      errorEl.textContent = String(err);
+      errorEl.textContent = err instanceof Error ? err.message : String(err);
       errorEl.hidden = false;
     }
   });
@@ -212,10 +190,10 @@ export function openQuickUserModal({ onSave }) {
   root.innerHTML = `
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <h3 id="modal-title">${t("modal.newPerson")}</h3>
-      <form id="quick-user-form">
+      <form id="quick-user-form" autocomplete="off">
         <div class="modal-field">
           <label for="quick-user-name">${t("modal.name")}</label>
-          <input id="quick-user-name" placeholder="${t("modal.personPlaceholder")}" required autofocus />
+          <input id="quick-user-name" placeholder="${t("modal.personPlaceholder")}" autocomplete="off" required autofocus />
         </div>
         <div id="modal-error" class="m late" style="margin-top:8px;white-space:normal" hidden></div>
         <div class="modal-actions">
@@ -242,7 +220,7 @@ export function openQuickUserModal({ onSave }) {
       await onSave(name);
       closeModal();
     } catch (err) {
-      errorEl.textContent = String(err);
+      errorEl.textContent = err instanceof Error ? err.message : String(err);
       errorEl.hidden = false;
     }
   });
@@ -396,8 +374,8 @@ export function openUsersModal({ getUsers, onAdd, onDelete }) {
           <h3 id="modal-title">${t("nav.people")}</h3>
           <button type="button" id="modal-close" class="icon-box" title="${t("common.close")}" aria-label="${t("common.close")}">${icons.close}</button>
         </div>
-        <form id="user-add-form" class="add" style="margin-bottom:12px">
-          <input id="new-user-name" placeholder="${t("modal.personNamePlaceholder")}" aria-label="${t("modal.personNamePlaceholder")}" required />
+        <form id="user-add-form" class="add" style="margin-bottom:12px" autocomplete="off">
+          <input id="new-user-name" placeholder="${t("modal.personNamePlaceholder")}" aria-label="${t("modal.personNamePlaceholder")}" autocomplete="off" required />
           <button type="submit" class="pri">${t("common.add")}</button>
         </form>
         <div id="modal-error" class="m late" style="margin-bottom:8px;white-space:normal" hidden></div>
@@ -435,7 +413,7 @@ export function openUsersModal({ getUsers, onAdd, onDelete }) {
         await onAdd(name);
         paint();
       } catch (err) {
-        errEl.textContent = String(err);
+        errEl.textContent = err instanceof Error ? err.message : String(err);
         errEl.hidden = false;
       }
     });

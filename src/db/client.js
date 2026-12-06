@@ -67,12 +67,17 @@ export async function deleteUser(id) {
 
 export async function listFolders() {
   const db = await getDb();
-  return db.select(`SELECT id, name, color, created_at FROM folders ORDER BY name ASC, id ASC`);
+  return db.select(`SELECT id, name, color, position, created_at FROM folders ORDER BY position ASC, id ASC`);
 }
 
 export async function createFolder(name, color = "#64748b") {
   const db = await getDb();
-  const res = await db.execute(`INSERT INTO folders (name, color) VALUES ($1, $2)`, [name.trim(), color]);
+  const rows = await db.select(`SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM folders`);
+  const nextPos = rows[0]?.next_pos ?? 0;
+  const res = await db.execute(
+    `INSERT INTO folders (name, color, position) VALUES ($1, $2, $3)`,
+    [name.trim(), color, nextPos]
+  );
   return res.lastInsertId;
 }
 
@@ -81,36 +86,144 @@ export async function updateFolder(id, { name, color }) {
   await db.execute(`UPDATE folders SET name = $1, color = $2 WHERE id = $3`, [name.trim(), color, id]);
 }
 
+export async function reorderFolders(orderedIds) {
+  const db = await getDb();
+  for (let i = 0; i < orderedIds.length; i++) {
+    await db.execute(`UPDATE folders SET position = $1 WHERE id = $2`, [i, orderedIds[i]]);
+  }
+}
+
+function normName(name) {
+  return String(name ?? "").trim().toLocaleLowerCase();
+}
+
+async function assertUniqueProjectName(db, name, folderId, excludeId = null) {
+  const trimmed = String(name ?? "").trim();
+  if (!trimmed) throw new Error(t("error.emptyName"));
+  const key = normName(trimmed);
+  const fid = folderId ?? null;
+  const siblings =
+    fid == null
+      ? await db.select(`SELECT id, name FROM projects WHERE folder_id IS NULL`)
+      : await db.select(`SELECT id, name FROM projects WHERE folder_id = $1`, [fid]);
+  const conflict = siblings.find((p) => p.id !== excludeId && normName(p.name) === key);
+  if (conflict) {
+    throw new Error(
+      fid == null
+        ? t("error.duplicateProjectRoot", { name: trimmed })
+        : t("error.duplicateProjectFolder", { name: trimmed })
+    );
+  }
+}
+
 export async function deleteFolder(id) {
   const db = await getDb();
+  const [rootProjects, folderProjects] = await Promise.all([
+    db.select(`SELECT id, name FROM projects WHERE folder_id IS NULL`),
+    db.select(`SELECT id, name FROM projects WHERE folder_id = $1 ORDER BY position ASC, id ASC`, [id]),
+  ]);
+
+  const taken = new Set(rootProjects.map((p) => normName(p.name)));
+  let nextPos = await getNextProjectPosition(db, null);
+
+  for (const fp of folderProjects) {
+    let finalName = fp.name;
+    if (taken.has(normName(finalName))) {
+      let n = 2;
+      while (taken.has(normName(`${fp.name} (${n})`))) n++;
+      finalName = `${fp.name} (${n})`;
+    }
+    taken.add(normName(finalName));
+    await db.execute(`UPDATE projects SET name = $1, position = $2 WHERE id = $3`, [
+      finalName,
+      nextPos++,
+      fp.id,
+    ]);
+  }
+
   await db.execute(`DELETE FROM folders WHERE id = $1`, [id]);
 }
 
 export async function listProjects() {
   const db = await getDb();
-  return db.select(`SELECT id, name, color, folder_id, created_at FROM projects ORDER BY id ASC`);
+  return db.select(`SELECT id, name, color, folder_id, position, created_at FROM projects ORDER BY position ASC, id ASC`);
+}
+
+async function getNextProjectPosition(db, folderId) {
+  const rows =
+    folderId == null
+      ? await db.select(`SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM projects WHERE folder_id IS NULL`)
+      : await db.select(
+          `SELECT COALESCE(MAX(position), -1) + 1 AS next_pos FROM projects WHERE folder_id = $1`,
+          [folderId]
+        );
+  return rows[0]?.next_pos ?? 0;
 }
 
 export async function createProject(name, color, folderId = null) {
   const db = await getDb();
+  const fid = folderId ?? null;
+  await assertUniqueProjectName(db, name, fid);
+  const nextPos = await getNextProjectPosition(db, fid);
   const res = await db.execute(
-    `INSERT INTO projects (name, color, folder_id) VALUES ($1, $2, $3)`,
-    [name.trim(), color, folderId ?? null]
+    `INSERT INTO projects (name, color, folder_id, position) VALUES ($1, $2, $3, $4)`,
+    [name.trim(), color, fid, nextPos]
   );
   return res.lastInsertId;
 }
 
 export async function updateProject(id, { name, color, folderId = null }) {
   const db = await getDb();
-  await db.execute(
-    `UPDATE projects SET name = $1, color = $2, folder_id = $3 WHERE id = $4`,
-    [name.trim(), color, folderId ?? null, id]
-  );
+  const fid = folderId ?? null;
+  await assertUniqueProjectName(db, name, fid, id);
+  const current = await db.select(`SELECT folder_id FROM projects WHERE id = $1`, [id]);
+  const prevFid = current[0]?.folder_id ?? null;
+  if (prevFid !== fid) {
+    const nextPos = await getNextProjectPosition(db, fid);
+    await db.execute(
+      `UPDATE projects SET name = $1, color = $2, folder_id = $3, position = $4 WHERE id = $5`,
+      [name.trim(), color, fid, nextPos, id]
+    );
+  } else {
+    await db.execute(
+      `UPDATE projects SET name = $1, color = $2, folder_id = $3 WHERE id = $4`,
+      [name.trim(), color, fid, id]
+    );
+  }
 }
 
 export async function moveProjectToFolder(id, folderId = null) {
   const db = await getDb();
-  await db.execute(`UPDATE projects SET folder_id = $1 WHERE id = $2`, [folderId ?? null, id]);
+  const fid = folderId ?? null;
+  const rows = await db.select(`SELECT name, folder_id FROM projects WHERE id = $1`, [id]);
+  if (rows.length === 0) return;
+  if ((rows[0].folder_id ?? null) !== fid) {
+    await assertUniqueProjectName(db, rows[0].name, fid, id);
+  }
+  const nextPos = await getNextProjectPosition(db, fid);
+  await db.execute(`UPDATE projects SET folder_id = $1, position = $2 WHERE id = $3`, [fid, nextPos, id]);
+}
+
+export async function placeProjectInOrder(targetFolderId, orderedTargetIds, sourceOrderedIds = null, movedProjectId = null) {
+  const db = await getDb();
+  const fid = targetFolderId ?? null;
+  if (movedProjectId != null) {
+    const rows = await db.select(`SELECT name, folder_id FROM projects WHERE id = $1`, [movedProjectId]);
+    if (rows.length > 0 && (rows[0].folder_id ?? null) !== fid) {
+      await assertUniqueProjectName(db, rows[0].name, fid, movedProjectId);
+    }
+  }
+  for (let i = 0; i < orderedTargetIds.length; i++) {
+    await db.execute(
+      `UPDATE projects SET folder_id = $1, position = $2 WHERE id = $3`,
+      [fid, i, orderedTargetIds[i]]
+    );
+  }
+  if (Array.isArray(sourceOrderedIds)) {
+    for (let i = 0; i < sourceOrderedIds.length; i++) {
+      await db.execute(`UPDATE projects SET position = $1 WHERE id = $2`, [i, sourceOrderedIds[i]]);
+    }
+  }
 }
 
 export async function deleteProject(id) {

@@ -1,13 +1,27 @@
 import { t } from "../i18n/index.js";
 
+export const DEFAULT_PROJECT_COLOR = "#5b5bd6";
+
 export const PROJECT_COLORS = [
-  "#5b5bd6",
-  "#30a46c",
-  "#f76b15",
   "#e5484d",
-  "#3e63dd",
+  "#f43f5e",
+  "#ec4899",
+  "#d946ef",
   "#8e4ec6",
+  "#7c3aed",
+  "#5b5bd6",
+  "#3e63dd",
+  "#0284c7",
+  "#0891b2",
   "#12a594",
+  "#10b981",
+  "#30a46c",
+  "#65a30d",
+  "#d9a404",
+  "#f59e0b",
+  "#f76b15",
+  "#b45309",
+  "#64748b",
   "#71717a",
 ];
 
