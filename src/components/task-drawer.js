@@ -650,6 +650,9 @@ export function renderTaskDrawer() {
         <button type="button" id="dr-add-user" title="${t("drawer.addPerson")}" aria-label="${t("drawer.addPerson")}">+</button>
       </div>
 
+      <label for="dr-start">${t("drawer.startDate")}</label>
+      <input id="dr-start" type="date" value="${esc(task.start_date || "")}" />
+
       <label for="dr-due">${t("drawer.dueDate")}</label>
       <div class="due-input-wrap">
         <input id="dr-due" type="date" value="${esc(task.due_date || "")}" style="flex:1" />
@@ -731,6 +734,9 @@ export function renderTaskDrawer() {
   drawer.querySelector("#dr-assignee").addEventListener("change", (e) => {
     const val = e.target.value ? Number(e.target.value) : null;
     patchTask(task.id, "assignee_id", val);
+  });
+  drawer.querySelector("#dr-start").addEventListener("change", (e) => {
+    patchTask(task.id, "start_date", e.target.value || null);
   });
   drawer.querySelector("#dr-due").addEventListener("change", (e) => {
     patchTask(task.id, "due_date", e.target.value || null);

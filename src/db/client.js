@@ -235,7 +235,7 @@ export async function listTasksByProject(projectId) {
   const db = await getDb();
   return db.select(
     `SELECT t.id, t.project_id, t.title, t.description, t.status, t.priority,
-            t.assignee_id, t.due_date, t.position, t.created_at,
+            t.assignee_id, t.start_date, t.due_date, t.position, t.created_at,
             u.name AS assignee_name,
             COALESCE((SELECT SUM(te.minutes) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
      FROM tasks t
@@ -244,6 +244,24 @@ export async function listTasksByProject(projectId) {
      ORDER BY t.status ASC, t.position ASC, t.id DESC`,
     [projectId]
   );
+}
+
+export async function getTaskById(taskId) {
+  const db = await getDb();
+  const rows = await db.select(
+    `SELECT t.id, t.project_id, t.title, t.description, t.status, t.priority,
+            t.assignee_id, t.start_date, t.due_date, t.position, t.created_at,
+            u.name AS assignee_name,
+            p.name AS project_name,
+            p.color AS project_color,
+            COALESCE((SELECT SUM(te.minutes) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
+     FROM tasks t
+     JOIN projects p ON p.id = t.project_id
+     LEFT JOIN users u ON u.id = t.assignee_id
+     WHERE t.id = $1`,
+    [taskId]
+  );
+  return rows[0] ?? null;
 }
 
 export async function createTask({ projectId, title, assigneeId = 1 }) {
@@ -257,7 +275,16 @@ export async function createTask({ projectId, title, assigneeId = 1 }) {
 }
 
 export async function updateTaskField(id, field, value) {
-  const allowed = new Set(["title", "description", "status", "priority", "assignee_id", "due_date", "position"]);
+  const allowed = new Set([
+    "title",
+    "description",
+    "status",
+    "priority",
+    "assignee_id",
+    "start_date",
+    "due_date",
+    "position",
+  ]);
   if (!allowed.has(field)) throw new Error(`Campo no permitido: ${field}`);
   const db = await getDb();
   await db.execute(`UPDATE tasks SET ${field} = $1 WHERE id = $2`, [value, id]);
@@ -377,7 +404,7 @@ export async function listMyTasks(userId = 1) {
   const db = await getDb();
   return db.select(
     `SELECT t.id, t.project_id, t.title, t.description, t.status, t.priority,
-            t.assignee_id, t.due_date, t.position, t.created_at,
+            t.assignee_id, t.start_date, t.due_date, t.position, t.created_at,
             u.name AS assignee_name,
             p.name AS project_name,
             p.color AS project_color,
@@ -507,4 +534,76 @@ export async function getAnalytics({ scope = "all", dateFrom = "", dateTo = "" }
   ]);
 
   return { byProject, byUser, byStatus, topTasks };
+}
+
+function parseScopeFilter(scope) {
+  if (typeof scope === "string" && scope.startsWith("project:")) {
+    return { type: "project", id: Number(scope.slice(8)) };
+  }
+  if (typeof scope === "string" && scope.startsWith("folder:")) {
+    return { type: "folder", id: Number(scope.slice(7)) };
+  }
+  return { type: "all", id: null };
+}
+
+export async function getGanttTasks({ scope = "all" } = {}) {
+  const db = await getDb();
+  const { type, id } = parseScopeFilter(scope);
+  const where = ["t.status IN (1, 2)"];
+  const params = [];
+
+  if (type === "project") {
+    params.push(id);
+    where.push(`t.project_id = $${params.length}`);
+  } else if (type === "folder") {
+    params.push(id);
+    where.push(`p.folder_id = $${params.length}`);
+  }
+
+  return db.select(
+    `SELECT t.id, t.project_id, t.title, t.status, t.priority,
+            t.start_date, t.due_date, t.created_at, t.assignee_id,
+            u.name AS assignee_name,
+            p.name AS project_name, p.color AS project_color,
+            COALESCE((SELECT SUM(te.minutes) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
+     FROM tasks t
+     JOIN projects p ON p.id = t.project_id
+     LEFT JOIN users u ON u.id = t.assignee_id
+     WHERE ${where.join(" AND ")}
+     ORDER BY CASE WHEN t.status = 2 THEN 0 ELSE 1 END,
+              t.due_date IS NULL ASC,
+              t.due_date ASC,
+              t.priority DESC,
+              t.id DESC`,
+    params
+  );
+}
+
+export async function getWeeklyTimeEntries({ scope = "all", weekStart, weekEnd } = {}) {
+  const db = await getDb();
+  const { type, id } = parseScopeFilter(scope);
+  const where = ["te.date >= $1", "te.date <= $2"];
+  const params = [weekStart, weekEnd];
+
+  if (type === "project") {
+    params.push(id);
+    where.push(`t.project_id = $${params.length}`);
+  } else if (type === "folder") {
+    params.push(id);
+    where.push(`p.folder_id = $${params.length}`);
+  }
+
+  return db.select(
+    `SELECT te.id, te.task_id, te.date, te.minutes, te.note,
+            u.name AS user_name,
+            t.title AS task_title, t.status AS task_status, t.project_id,
+            p.name AS project_name, p.color AS project_color
+     FROM time_entries te
+     JOIN tasks t ON t.id = te.task_id
+     JOIN projects p ON p.id = t.project_id
+     LEFT JOIN users u ON u.id = te.user_id
+     WHERE ${where.join(" AND ")}
+     ORDER BY te.date ASC, te.id ASC`,
+    params
+  );
 }

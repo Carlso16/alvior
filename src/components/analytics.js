@@ -1,8 +1,11 @@
-import { getAnalytics } from "../db/client.js";
-import { getStatuses, t } from "../i18n/index.js";
+import { getAnalytics, getGanttTasks, getWeeklyTimeEntries } from "../db/client.js";
+import { getLang, getStatuses, t } from "../i18n/index.js";
 import { setAnalyticsFilter, store } from "../state/store.js";
+import { fmtWeekRange, getWeekRange } from "../utils/dates.js";
 import { esc, fmtMinutes, today } from "../utils/format.js";
 import { icons } from "../utils/icons.js";
+import { getGanttStep, renderGanttView } from "./analytics-gantt.js";
+import { renderWeeklyView } from "./analytics-week.js";
 
 let analyticsToken = 0;
 
@@ -163,11 +166,72 @@ function renderStatusBreakdown(byStatus) {
 
 export function renderAnalyticsView(container) {
   const token = ++analyticsToken;
-  const { scope, dateFrom, dateTo } = store.analyticsFilter;
+  const {
+    tab = "overview",
+    scope,
+    dateFrom,
+    dateTo,
+    ganttZoom = "month",
+    ganttOffsetDays = 0,
+    weekOffset = 0,
+  } = store.analyticsFilter;
+  const lang = getLang();
+  const weekRange = tab === "week" ? getWeekRange(today(), weekOffset) : null;
+
+  const toolbarExtraHtml =
+    tab === "overview"
+      ? `
+        <label class="date-field">
+          <span class="m">${t("analytics.from")}</span>
+          <input id="an-from" type="date" value="${esc(dateFrom)}" />
+        </label>
+        <label class="date-field">
+          <span class="m">${t("analytics.to")}</span>
+          <input id="an-to" type="date" value="${esc(dateTo)}" />
+        </label>
+        <div class="preset-group">
+          <button type="button" data-preset="all">${t("analytics.presetAll")}</button>
+          <button type="button" data-preset="7d">${t("analytics.preset7d")}</button>
+          <button type="button" data-preset="30d">${t("analytics.preset30d")}</button>
+          <button type="button" data-preset="month">${t("analytics.presetMonth")}</button>
+        </div>
+      `
+      : tab === "gantt"
+        ? `
+          <div class="an-nav-group">
+            <button type="button" id="gantt-prev" class="icon-box" title="${t("analytics.ganttPrev")}" aria-label="${t("analytics.ganttPrev")}">${icons.chevronLeft}</button>
+            <button type="button" id="gantt-today" ${ganttOffsetDays === 0 ? 'class="is-active-pill"' : ""}>${t("due.today")}</button>
+            <button type="button" id="gantt-next" class="icon-box" title="${t("analytics.ganttNext")}" aria-label="${t("analytics.ganttNext")}">${icons.chevron}</button>
+          </div>
+          <div class="preset-group">
+            <button type="button" data-gantt-zoom="2w" class="${ganttZoom === "2w" ? "is-on" : ""}">${t("analytics.ganttZoom2w")}</button>
+            <button type="button" data-gantt-zoom="month" class="${ganttZoom === "month" ? "is-on" : ""}">${t("analytics.ganttZoomMonth")}</button>
+            <button type="button" data-gantt-zoom="quarter" class="${ganttZoom === "quarter" ? "is-on" : ""}">${t("analytics.ganttZoomQuarter")}</button>
+          </div>
+        `
+        : `
+          <div class="an-nav-group">
+            <button type="button" id="week-prev" class="icon-box" title="${t("analytics.weekPrev")}" aria-label="${t("analytics.weekPrev")}">${icons.chevronLeft}</button>
+            <button type="button" id="week-today" ${weekOffset === 0 ? 'class="is-active-pill"' : ""}>${t("analytics.weekCurrent")}</button>
+            <button type="button" id="week-next" class="icon-box" title="${t("analytics.weekNext")}" aria-label="${t("analytics.weekNext")}">${icons.chevron}</button>
+          </div>
+          <span class="week-range-label">${esc(fmtWeekRange(weekRange.start, weekRange.end, lang))}</span>
+        `;
 
   container.innerHTML = `
     <div class="page-head">
       <h1>${t("analytics.title")}</h1>
+      <div class="an-tabs" role="tablist" aria-label="${t("analytics.tabsAria")}">
+        <button type="button" role="tab" aria-selected="${tab === "overview"}" class="an-tab ${tab === "overview" ? "is-on" : ""}" data-an-tab="overview">
+          ${icons.chart}<span>${t("analytics.tabOverview")}</span>
+        </button>
+        <button type="button" role="tab" aria-selected="${tab === "gantt"}" class="an-tab ${tab === "gantt" ? "is-on" : ""}" data-an-tab="gantt">
+          ${icons.gantt}<span>${t("analytics.tabGantt")}</span>
+        </button>
+        <button type="button" role="tab" aria-selected="${tab === "week"}" class="an-tab ${tab === "week" ? "is-on" : ""}" data-an-tab="week">
+          ${icons.calendar}<span>${t("analytics.tabWeek")}</span>
+        </button>
+      </div>
     </div>
     <div class="filter-bar">
       <div class="tree-select" id="an-scope-wrap">
@@ -179,23 +243,17 @@ export function renderAnalyticsView(container) {
           ${renderScopeTreeMenu(scope)}
         </div>
       </div>
-      <label class="date-field">
-        <span class="m">${t("analytics.from")}</span>
-        <input id="an-from" type="date" value="${esc(dateFrom)}" />
-      </label>
-      <label class="date-field">
-        <span class="m">${t("analytics.to")}</span>
-        <input id="an-to" type="date" value="${esc(dateTo)}" />
-      </label>
-      <div class="preset-group">
-        <button type="button" data-preset="all">${t("analytics.presetAll")}</button>
-        <button type="button" data-preset="7d">${t("analytics.preset7d")}</button>
-        <button type="button" data-preset="30d">${t("analytics.preset30d")}</button>
-        <button type="button" data-preset="month">${t("analytics.presetMonth")}</button>
-      </div>
+      ${toolbarExtraHtml}
     </div>
     <div id="an-content"><p class="m">${t("common.loadingData")}</p></div>
   `;
+
+  container.querySelectorAll("[data-an-tab]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextTab = btn.dataset.anTab;
+      if (nextTab !== tab) setAnalyticsFilter({ tab: nextTab });
+    });
+  });
 
   const wrap = container.querySelector("#an-scope-wrap");
   const trigger = container.querySelector("#an-scope-trigger");
@@ -267,6 +325,62 @@ export function renderAnalyticsView(container) {
       setAnalyticsFilter({ scope: btn.dataset.scopeOpt });
     });
   });
+
+  if (tab === "gantt") {
+    const step = getGanttStep(ganttZoom);
+    container.querySelector("#gantt-prev").addEventListener("click", () => {
+      setAnalyticsFilter({ ganttOffsetDays: ganttOffsetDays - step });
+    });
+    container.querySelector("#gantt-today").addEventListener("click", () => {
+      setAnalyticsFilter({ ganttOffsetDays: 0 });
+    });
+    container.querySelector("#gantt-next").addEventListener("click", () => {
+      setAnalyticsFilter({ ganttOffsetDays: ganttOffsetDays + step });
+    });
+    container.querySelectorAll("[data-gantt-zoom]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        setAnalyticsFilter({ ganttZoom: btn.dataset.ganttZoom, ganttOffsetDays: 0 });
+      });
+    });
+
+    getGanttTasks({ scope })
+      .then((tasks) => {
+        if (token !== analyticsToken) return;
+        const content = container.querySelector("#an-content");
+        if (content) renderGanttView(content, tasks);
+      })
+      .catch((err) => {
+        if (token !== analyticsToken) return;
+        const content = container.querySelector("#an-content");
+        if (content) content.innerHTML = `<p class="m late">${esc(t("analytics.loadError", { err: String(err) }))}</p>`;
+      });
+    return;
+  }
+
+  if (tab === "week") {
+    container.querySelector("#week-prev").addEventListener("click", () => {
+      setAnalyticsFilter({ weekOffset: weekOffset - 1 });
+    });
+    container.querySelector("#week-today").addEventListener("click", () => {
+      setAnalyticsFilter({ weekOffset: 0 });
+    });
+    container.querySelector("#week-next").addEventListener("click", () => {
+      setAnalyticsFilter({ weekOffset: weekOffset + 1 });
+    });
+
+    getWeeklyTimeEntries({ scope, weekStart: weekRange.start, weekEnd: weekRange.end })
+      .then((entries) => {
+        if (token !== analyticsToken) return;
+        const content = container.querySelector("#an-content");
+        if (content) renderWeeklyView(content, entries);
+      })
+      .catch((err) => {
+        if (token !== analyticsToken) return;
+        const content = container.querySelector("#an-content");
+        if (content) content.innerHTML = `<p class="m late">${esc(t("analytics.loadError", { err: String(err) }))}</p>`;
+      });
+    return;
+  }
 
   container.querySelector("#an-from").addEventListener("change", (e) => {
     setAnalyticsFilter({ dateFrom: e.target.value });

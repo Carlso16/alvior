@@ -11,6 +11,7 @@ import {
   deleteTimeEntry,
   deleteUser,
   getActiveTimer,
+  getTaskById,
   listFolders,
   listMyTasks,
   listProjects,
@@ -79,9 +80,13 @@ export const store = {
   tasks: [],
   activeTimer: null,
   analyticsFilter: {
+    tab: "overview", // "overview" | "gantt" | "week"
     scope: "all", // "all" | "folder:<id>" | "project:<id>"
     dateFrom: "",
     dateTo: "",
+    ganttZoom: "month", // "2w" | "month" | "quarter"
+    ganttOffsetDays: 0,
+    weekOffset: 0,
   },
   listeners: new Set(),
 };
@@ -100,6 +105,10 @@ async function refreshCurrentTasks() {
     store.tasks = await listMyTasks(1);
   } else if (store.view === "project" && store.activeProjectId) {
     store.tasks = await listTasksByProject(store.activeProjectId);
+  } else if (store.view === "stats" && store.selectedTaskId != null) {
+    const task = await getTaskById(store.selectedTaskId);
+    store.tasks = task ? [task] : [];
+    if (!task) store.selectedTaskId = null;
   } else {
     store.tasks = [];
   }
@@ -182,6 +191,22 @@ export function toggleStatusCollapsed(status) {
 export function selectTask(taskId) {
   store.selectedTaskId = taskId;
   if (taskId != null) store.focusedFolderId = null;
+  if (taskId == null && store.view === "stats") store.tasks = [];
+  notify();
+}
+
+export async function openTaskById(taskId) {
+  const id = Number(taskId);
+  if (!Number.isFinite(id)) return;
+  if (store.tasks.some((t) => t.id === id)) {
+    selectTask(id);
+    return;
+  }
+  const task = await getTaskById(id);
+  if (!task) return;
+  store.tasks = [task];
+  store.selectedTaskId = id;
+  store.focusedFolderId = null;
   notify();
 }
 
@@ -387,7 +412,15 @@ export async function reloadAfterRestore() {
   store.selectedTaskId = null;
   store.focusedFolderId = null;
   store.collapsedFolders.clear();
-  store.analyticsFilter = { scope: "all", dateFrom: "", dateTo: "" };
+  store.analyticsFilter = {
+    tab: "overview",
+    scope: "all",
+    dateFrom: "",
+    dateTo: "",
+    ganttZoom: "month",
+    ganttOffsetDays: 0,
+    weekOffset: 0,
+  };
   await initStore();
 }
 

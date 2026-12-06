@@ -38,7 +38,10 @@
 - **Persistent Timer & Time Tracking:** Start or stop the timer from any task row or the detail drawer (only 1 active timer at a time, persisted in SQLite across restarts with zero DB polling), plus manual hours & minutes logging with collapsible history.
 - **Attachments with Built-in Preview:** Attach local files (stored safely in `appDataDir/files/<task_id>/`), preview **images**, **PDFs**, **TXT**, and **Markdown** files inside the app, save copies anywhere, or open with your default system app.
 - **Comments & People:** Clean comment threads per task and simple person management (`"Yo"` as the protected primary user, preserving history via `ON DELETE SET NULL`).
-- **My Tasks & SQL Analytics:** Cross-project *My Tasks* view and a full-width *Analytics* dashboard powered by SQLite `GROUP BY` queries with a color-coded folder/project tree selector and date-range presets.
+- **My Tasks & Tabbed SQL Analytics (Overview, Gantt & Week):** Cross-project *My Tasks* view and a full-width *Analytics* workspace with 3 dedicated tabs sharing a color-coded folder/project tree selector:
+  - **Overview:** SQLite `GROUP BY` charts for hours by project, hours by person, tasks by status, and top tasks with date-range presets.
+  - **Gantt Diagram:** Active tasks split into collapsible *In Progress* and *Pending* timelines (`Start date` → `Due date`, with automatic fallback to creation date), `2 weeks / 1 month / 3 months` zoom, today marker, quick jump pills, and a collapsible *No due date* section to schedule tasks in one click.
+  - **Weekly View:** Full-width 7-day Monday–Sunday grid showing daily totals, proportional day bars, and per-task time cards so you can see exactly what you worked on each day — click any task in Gantt or Week to open its drawer in place.
 - **Bilingual UI (ES / EN), Light/Dark Theme & Adaptive Icons:** Switch instantly between **Spanish** and **English** or toggle **light / dark** mode from the pinned sidebar footer — Taskflow automatically swaps its sidebar, titlebar, Windows taskbar, and desktop shortcut icons to match the active theme without restarting.
 - **Keyboard Shortcuts & Native Desktop Feel:** Delete tasks, folders, or projects with `Delete` / `Backspace` (always with confirmation), dismiss panels safely with `Esc`, clean full-width layout with flicker-free maximized startup, and no browser right-click menus or form autofill popups.
 - **Consistent ZIP Backup & Restore:** Export a single portable `.zip` containing a consistent SQLite snapshot (`VACUUM INTO`) plus all attachments, and restore it safely at any time.
@@ -50,8 +53,8 @@
 
 ### Option 1: Windows Installer (recommended)
 Download and run the latest installer from the [Releases](https://github.com/Carlso16/taskflow/releases) page (or build it locally):
-- `Taskflow_0.2.5_x64-setup.exe` (~2.3 MB, NSIS installer)
-- `Taskflow_0.2.5_x64_en-US.msi` (~3.1 MB, MSI installer)
+- `Taskflow_0.3.0_x64-setup.exe` (~2.2 MB, NSIS installer)
+- `Taskflow_0.3.0_x64_en-US.msi` (~3.1 MB, MSI installer)
 
 > **Requirement:** Windows 10/11 with Microsoft Edge WebView2 Runtime (preinstalled on Windows 11 and updated Windows 10 systems).
 
@@ -86,7 +89,7 @@ Compiled installers are generated in:
 1. **Organize your workspace:** Click the folder or **`+`** icon next to *Projects* to create folders and projects, pick a preset or custom HSV/RGB/HEX color, and drag folders or projects in the sidebar to reorder and group them.
 2. **Capture, sort, and prioritize tasks:** Type a task title in the top bar and press `Enter`. Sort tasks by **Priority**, **Time remaining**, or **Time spent**, click the left circle to cycle status, click the clock icon to start/stop the timer, or press `Delete` / `Backspace` to remove the selected task, folder, or project (with confirmation).
 3. **Track checklists, details, files, and time:** Inside the task drawer, edit description notes and add visual checklist items you can check off or edit inline; log hours/minutes manually or toggle the persistent timer; attach files (with instant preview for images, PDF, `.txt`, and `.md`); and leave comments (`Ctrl+Enter` to send).
-4. **Review progress:** Open **My tasks** to focus on everything assigned to you across projects, or **Analytics** to inspect hours by project, person, status, and top tasks filtered by folder/project tree and date range.
+4. **Review progress & schedules:** Open **My tasks** to focus on everything assigned to you across projects, or **Analytics** to switch between **Overview** (hours & status charts), **Gantt** (timeline for *In Progress* and *Pending* tasks), and **Week** (7-day breakdown of logged hours by task).
 5. **Customize & back up:** Use the bottom sidebar bar to manage **People**, export/restore a full `.zip` **Backup** (`taskflow.db` + `files/`), switch language (**ES / EN**), or toggle **Theme**.
 
 ---

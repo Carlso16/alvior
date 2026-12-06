@@ -110,6 +110,12 @@ const MIGRATIONS = [
       )`,
     ],
   },
+  {
+    version: 6,
+    statements: [
+      `ALTER TABLE tasks ADD COLUMN start_date TEXT`,
+    ],
+  },
 ];
 
 export async function runMigrations(db) {
