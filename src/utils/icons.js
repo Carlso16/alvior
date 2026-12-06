@@ -1,3 +1,5 @@
+import { getPriorities } from "../i18n/index.js";
+
 const svg = (paths, size = 15) =>
   `<svg class="ic" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
 
@@ -28,12 +30,10 @@ export const icons = {
   upload: svg('<path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M5 4h14"/>', 14),
 };
 
-const PRIO_LABELS = ["Sin prioridad", "Muy baja", "Baja", "Media", "Alta", "Urgente"];
-
 export function priorityIcon(level) {
   const n = Number(level) || 0;
   if (n <= 0 || n > 5) return "";
-  const label = PRIO_LABELS[n];
+  const label = getPriorities()[n];
 
   if (n === 5) {
     return `<span class="prio-ic prio-5" title="${label}" aria-label="${label}">

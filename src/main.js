@@ -3,10 +3,20 @@ import { renderAnalyticsView } from "./components/analytics.js";
 import { renderSidebar } from "./components/sidebar.js";
 import { renderTaskDrawer } from "./components/task-drawer.js";
 import { cleanupVirtualList, renderMyTasksView, renderProjectView } from "./components/task-list.js";
+import { onLangChange, t } from "./i18n/index.js";
 import { initStore, selectTask, store, subscribe } from "./state/store.js";
 import { fmtElapsed } from "./utils/format.js";
 
 let timerTickId = null;
+
+try {
+  const savedTheme = localStorage.getItem("taskflow-theme");
+  if (savedTheme === "light" || savedTheme === "dark") {
+    document.documentElement.dataset.theme = savedTheme;
+  }
+} catch {
+  // Ignorar si storage no esta disponible
+}
 
 function syncTimerTicker() {
   if (store.activeTimer && !timerTickId) {
@@ -23,7 +33,15 @@ function syncTimerTicker() {
   }
 }
 
+function syncLandmarks() {
+  const sb = document.getElementById("sb");
+  const dr = document.getElementById("dr");
+  if (sb) sb.setAttribute("aria-label", t("landmark.nav"));
+  if (dr) dr.setAttribute("aria-label", t("landmark.drawer"));
+}
+
 function render() {
+  syncLandmarks();
   renderSidebar();
   const main = document.getElementById("mn");
 
@@ -41,6 +59,7 @@ function render() {
 }
 
 subscribe(render);
+onLangChange(render);
 
 document.addEventListener("click", (e) => {
   if (!store.selectedTaskId) return;
@@ -67,7 +86,7 @@ document.addEventListener("keydown", (e) => {
 initStore().catch((err) => {
   console.error("Error inicializando Taskflow:", err);
   document.getElementById("mn").innerHTML = `
-    <h2>Error al iniciar</h2>
+    <h1>${t("common.startError")}</h1>
     <p class="m">${String(err)}</p>
   `;
 });

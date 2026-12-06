@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
 import logoUrl from "../assets/logo.png";
 import { closeDb, vacuumInto } from "../db/client.js";
+import { getLang, t, toggleLang } from "../i18n/index.js";
 import {
   addFolder,
   addProject,
@@ -29,7 +30,13 @@ function toggleTheme() {
   const isDark =
     getComputedStyle(root).colorScheme === "dark" ||
     (matchMedia("(prefers-color-scheme: dark)").matches && root.dataset.theme !== "light");
-  root.dataset.theme = isDark ? "light" : "dark";
+  const next = isDark ? "light" : "dark";
+  root.dataset.theme = next;
+  try {
+    localStorage.setItem("taskflow-theme", next);
+  } catch {
+    // Ignorar si storage no esta disponible
+  }
 }
 
 let suppressNextClick = false;
@@ -37,11 +44,11 @@ let suppressNextClick = false;
 function renderProjectNav(p) {
   const active = store.view === "project" && store.activeProjectId === p.id;
   return `
-    <div class="nav project-nav ${active ? "on" : ""}" data-project-id="${p.id}">
+    <div class="nav project-nav ${active ? "on" : ""}" data-project-id="${p.id}" role="button" tabindex="0" ${active ? 'aria-current="page"' : ""}>
       <i class="dot" style="background:${esc(p.color)}"></i>
       <span class="nav-label">${esc(p.name)}</span>
-      <button class="nav-act" data-edit-project="${p.id}" title="Editar proyecto">${icons.edit}</button>
-      <button class="nav-act" data-del-project="${p.id}" title="Eliminar proyecto">${icons.close}</button>
+      <button type="button" class="nav-act" data-edit-project="${p.id}" title="${t("nav.editProject")}" aria-label="${t("nav.editProject")} ${esc(p.name)}">${icons.edit}</button>
+      <button type="button" class="nav-act" data-del-project="${p.id}" title="${t("nav.deleteProject")}" aria-label="${t("nav.deleteProject")} ${esc(p.name)}">${icons.close}</button>
     </div>
   `;
 }
@@ -52,14 +59,14 @@ function renderFolderBlock(folder) {
 
   return `
     <div class="folder-block ${collapsed ? "is-collapsed" : ""}" data-folder-drop="${folder.id}">
-      <div class="nav folder-row" data-toggle-folder="${folder.id}">
+      <div class="nav folder-row" data-toggle-folder="${folder.id}" role="button" tabindex="0" aria-expanded="${!collapsed}">
         <span class="folder-chev">${icons.chevron}</span>
-        <span class="folder-ic" style="color:${esc(folder.color || "#64748b")}">${icons.folder}</span>
+        <span class="folder-ic" style="color:${esc(folder.color || "var(--mu)")}">${icons.folder}</span>
         <span class="nav-label">${esc(folder.name)}</span>
         <span class="folder-count">${items.length}</span>
-        <button class="nav-act" data-add-in-folder="${folder.id}" title="Nuevo proyecto en esta carpeta">${icons.plus}</button>
-        <button class="nav-act" data-edit-folder="${folder.id}" title="Renombrar carpeta">${icons.edit}</button>
-        <button class="nav-act" data-del-folder="${folder.id}" title="Eliminar carpeta">${icons.close}</button>
+        <button type="button" class="nav-act" data-add-in-folder="${folder.id}" title="${t("nav.newProjectInFolder")}" aria-label="${t("nav.newProjectInFolder")} ${esc(folder.name)}">${icons.plus}</button>
+        <button type="button" class="nav-act" data-edit-folder="${folder.id}" title="${t("nav.editFolder")}" aria-label="${t("nav.editFolder")} ${esc(folder.name)}">${icons.edit}</button>
+        <button type="button" class="nav-act" data-del-folder="${folder.id}" title="${t("nav.deleteFolder")}" aria-label="${t("nav.deleteFolder")} ${esc(folder.name)}">${icons.close}</button>
       </div>
       ${
         collapsed
@@ -68,7 +75,7 @@ function renderFolderBlock(folder) {
               ${
                 items.length > 0
                   ? items.map(renderProjectNav).join("")
-                  : `<span class="folder-empty">Arrastra proyectos aquí</span>`
+                  : `<span class="folder-empty">${t("nav.dragProjectsHere")}</span>`
               }
             </div>`
       }
@@ -79,29 +86,30 @@ function renderFolderBlock(folder) {
 export function renderSidebar() {
   const el = document.getElementById("sb");
   const rootProjects = store.projects.filter((p) => !p.folder_id);
+  const langCode = getLang().toUpperCase();
 
   el.innerHTML = `
     <div class="brand">
       <img class="brand-mark" src="${logoUrl}" alt="" width="24" height="24" />
       <span>Taskflow</span>
     </div>
-    <div class="nav ${store.view === "mine" ? "on" : ""}" data-view="mine">
-      ${icons.user}<span class="nav-label">Mis tareas</span>
+    <div class="nav ${store.view === "mine" ? "on" : ""}" data-view="mine" role="button" tabindex="0" ${store.view === "mine" ? 'aria-current="page"' : ""}>
+      ${icons.user}<span class="nav-label">${t("nav.mine")}</span>
     </div>
-    <div class="nav ${store.view === "stats" ? "on" : ""}" data-view="stats">
-      ${icons.chart}<span class="nav-label">Análisis</span>
+    <div class="nav ${store.view === "stats" ? "on" : ""}" data-view="stats" role="button" tabindex="0" ${store.view === "stats" ? 'aria-current="page"' : ""}>
+      ${icons.chart}<span class="nav-label">${t("nav.analytics")}</span>
     </div>
     <div class="sb-section" data-root-drop>
-      <h4>Proyectos</h4>
+      <h2>${t("nav.projects")}</h2>
       <div class="sb-section-acts">
-        <button id="btn-new-folder" class="sb-add" title="Nueva carpeta">${icons.folderPlus}</button>
-        <button id="btn-new-project" class="sb-add" title="Nuevo proyecto">${icons.plus}</button>
+        <button type="button" id="btn-new-folder" class="sb-add" title="${t("nav.newFolder")}" aria-label="${t("nav.newFolder")}">${icons.folderPlus}</button>
+        <button type="button" id="btn-new-project" class="sb-add" title="${t("nav.newProject")}" aria-label="${t("nav.newProject")}">${icons.plus}</button>
       </div>
     </div>
     ${store.folders.map(renderFolderBlock).join("")}
     <div class="root-projects" data-root-drop>
       ${rootProjects.map(renderProjectNav).join("")}
-      <div class="root-drop-hint">Soltar aquí para sacar de la carpeta</div>
+      <div class="root-drop-hint">${t("nav.dropOutOfFolder")}</div>
     </div>
     <div class="tools">
       ${
@@ -112,24 +120,40 @@ export function renderSidebar() {
                 <span class="timer-pill-title">${esc(store.activeTimer.task_title)}</span>
                 <span class="timer-pill-time" data-timer-elapsed>${fmtElapsed(store.activeTimer.started_at)}</span>
               </button>
-              <button type="button" id="sb-timer-stop" class="timer-pill-stop" title="Parar timer">${icons.stop}</button>
+              <button type="button" id="sb-timer-stop" class="timer-pill-stop" title="${t("tasks.stopTimer")}" aria-label="${t("nav.stopActiveTimer")}">${icons.stop}</button>
             </div>`
           : ""
       }
       <div class="tools-row">
-        <button type="button" id="btn-users" title="Gestionar personas">${icons.users}<span>Personas</span></button>
-        <button type="button" id="btn-backup" title="Copia de seguridad">${icons.archive}<span>Backup</span></button>
-        <button type="button" id="btn-theme" title="Cambiar tema">${icons.theme}</button>
+        <button type="button" id="btn-users" title="${t("nav.managePeople")}">${icons.users}<span>${t("nav.people")}</span></button>
+        <button type="button" id="btn-backup" title="${t("nav.backupTitle")}">${icons.archive}<span>${t("nav.backup")}</span></button>
+        <button type="button" id="btn-lang" title="${t("nav.langTitle")}" aria-label="${t("nav.langAria")}"><span class="lang-code">${langCode}</span><span>${t("nav.langName")}</span></button>
+        <button type="button" id="btn-theme" title="${t("nav.themeTitle")}" aria-label="${t("nav.themeAria")}">${icons.theme}<span>${t("nav.theme")}</span></button>
       </div>
     </div>
   `;
 
   el.querySelectorAll("[data-view]").forEach((nav) => {
-    nav.addEventListener("click", () => setView(nav.dataset.view));
+    const go = () => setView(nav.dataset.view);
+    nav.addEventListener("click", go);
+    nav.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        go();
+      }
+    });
   });
 
   el.querySelectorAll("[data-toggle-folder]").forEach((row) => {
-    row.addEventListener("click", () => toggleFolderCollapsed(Number(row.dataset.toggleFolder)));
+    const toggle = () => toggleFolderCollapsed(Number(row.dataset.toggleFolder));
+    row.addEventListener("click", toggle);
+    row.addEventListener("keydown", (e) => {
+      if (e.target !== row) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        toggle();
+      }
+    });
   });
 
   el.querySelectorAll("[data-add-in-folder]").forEach((btn) => {
@@ -137,7 +161,7 @@ export function renderSidebar() {
       e.stopPropagation();
       const folderId = Number(btn.dataset.addInFolder);
       openProjectModal({
-        title: "Nuevo proyecto",
+        title: t("nav.newProject"),
         initialFolderId: folderId,
         folders: store.folders,
         onSave: ({ name, color, folderId: fid }) => addProject(name, color, fid),
@@ -152,7 +176,7 @@ export function renderSidebar() {
       const folder = store.folders.find((f) => f.id === id);
       if (!folder) return;
       openFolderModal({
-        title: "Editar carpeta",
+        title: t("nav.editFolder"),
         initialName: folder.name,
         initialColor: folder.color || "#64748b",
         onSave: (data) => editFolder(id, data),
@@ -167,8 +191,8 @@ export function renderSidebar() {
       const folder = store.folders.find((f) => f.id === id);
       if (!folder) return;
       openConfirmModal({
-        title: "Eliminar carpeta",
-        message: `Se eliminará la carpeta "${folder.name}". Sus proyectos se conservarán fuera de la carpeta.`,
+        title: t("nav.deleteFolder"),
+        message: t("nav.deleteFolderMsg", { name: folder.name }),
         onConfirm: () => removeFolder(id),
       });
     });
@@ -184,6 +208,14 @@ export function renderSidebar() {
         return;
       }
       selectProject(projectId);
+    });
+
+    nav.addEventListener("keydown", (e) => {
+      if (e.target !== nav) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        selectProject(projectId);
+      }
     });
 
     nav.addEventListener("pointerdown", (e) => {
@@ -283,7 +315,7 @@ export function renderSidebar() {
       const project = store.projects.find((p) => p.id === id);
       if (!project) return;
       openProjectModal({
-        title: "Editar proyecto",
+        title: t("nav.editProject"),
         initialName: project.name,
         initialColor: project.color,
         initialFolderId: project.folder_id,
@@ -300,8 +332,8 @@ export function renderSidebar() {
       const project = store.projects.find((p) => p.id === id);
       if (!project) return;
       openConfirmModal({
-        title: "Eliminar proyecto",
-        message: `Se eliminará "${project.name}" y todas sus tareas.`,
+        title: t("nav.deleteProject"),
+        message: t("nav.deleteProjectMsg", { name: project.name }),
         onConfirm: () => removeProject(id),
       });
     });
@@ -309,19 +341,20 @@ export function renderSidebar() {
 
   el.querySelector("#btn-new-folder").addEventListener("click", () => {
     openFolderModal({
-      title: "Nueva carpeta",
+      title: t("nav.newFolder"),
       onSave: ({ name, color }) => addFolder(name, color),
     });
   });
 
   el.querySelector("#btn-new-project").addEventListener("click", () => {
     openProjectModal({
-      title: "Nuevo proyecto",
+      title: t("nav.newProject"),
       folders: store.folders,
       onSave: ({ name, color, folderId }) => addProject(name, color, folderId),
     });
   });
 
+  el.querySelector("#btn-lang").addEventListener("click", toggleLang);
   el.querySelector("#btn-theme").addEventListener("click", toggleTheme);
 
   el.querySelector("#btn-users").addEventListener("click", () => {
@@ -343,7 +376,7 @@ export function renderSidebar() {
         const tempDbPath = await invoke("prepare_backup_temp_path");
         await vacuumInto(tempDbPath);
         const count = await invoke("export_backup", { zipPath, tempDbPath });
-        return `Copia exportada (${count} ${count === 1 ? "adjunto" : "adjuntos"}).`;
+        return count === 1 ? t("modal.backupExportedOne") : t("modal.backupExportedMany", { n: count });
       },
       onImport: async () => {
         const zipPath = await open({
@@ -351,16 +384,16 @@ export function renderSidebar() {
           filters: [{ name: "ZIP", extensions: ["zip"] }],
         });
         if (!zipPath || Array.isArray(zipPath)) return null;
-        const confirmed = await ask(
-          "Restaurar esta copia reemplazará tus proyectos, tareas, tiempos y archivos adjuntos actuales. ¿Quieres continuar?",
-          { title: "Restaurar copia de seguridad", kind: "warning" }
-        );
+        const confirmed = await ask(t("modal.backupConfirmMsg"), {
+          title: t("modal.backupConfirmTitle"),
+          kind: "warning",
+        });
         if (!confirmed) return null;
         await closeDb();
         try {
           const count = await invoke("import_backup", { zipPath });
           await reloadAfterRestore();
-          return `Copia restaurada (${count} ${count === 1 ? "adjunto" : "adjuntos"}).`;
+          return count === 1 ? t("modal.backupRestoredOne") : t("modal.backupRestoredMany", { n: count });
         } catch (err) {
           await reloadAfterRestore().catch(() => {});
           throw err;

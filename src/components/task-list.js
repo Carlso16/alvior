@@ -1,5 +1,6 @@
+import { getStatuses, t } from "../i18n/index.js";
 import { addProject, addTask, cycleTaskStatus, selectTask, store, toggleTimer } from "../state/store.js";
-import { dueCountdown, esc, fmtElapsed, fmtMinutes, STATUSES } from "../utils/format.js";
+import { dueCountdown, esc, fmtElapsed, fmtMinutes } from "../utils/format.js";
 import { icons, priorityIcon } from "../utils/icons.js";
 import { mountVirtualList, VIRTUAL_THRESHOLD } from "../utils/virtual-list.js";
 import { openProjectModal } from "./modals.js";
@@ -17,17 +18,23 @@ function renderRow(task, { showProject = false, virtual = false } = {}) {
   const assignee = task.assignee_name || "—";
   const isTimerRunning = store.activeTimer?.task_id === task.id;
   const dueInfo = dueCountdown(task.due_date, task.status);
+  const timerTitle = isTimerRunning ? t("tasks.stopTimer") : t("tasks.startTimer");
+  const timerAria = isTimerRunning
+    ? t("tasks.stopTimerOf", { title: task.title })
+    : t("tasks.startTimerOf", { title: task.title });
 
   return `
-    <div class="row ${task.status === 3 ? "is-done" : ""} ${virtual ? "vrow-task" : ""}" data-task-id="${task.id}">
-      <span class="sd s${task.status}" data-cycle-task="${task.id}" title="Cambiar estado"></span>
+    <div class="row ${task.status === 3 ? "is-done" : ""} ${virtual ? "vrow-task" : ""}" data-task-id="${task.id}" role="button" tabindex="0">
+      <button type="button" class="sd-btn" data-cycle-task="${task.id}" title="${t("tasks.cycleStatus")}" aria-label="${esc(t("tasks.cycleStatusOf", { title: task.title }))}">
+        <span class="sd s${task.status}"></span>
+      </button>
       <span class="t">${esc(task.title)}</span>
       ${
         showProject && task.project_name
           ? `<span class="proj-chip"><i class="dot" style="background:${esc(task.project_color)}"></i><span>${esc(task.project_name)}</span></span>`
           : ""
       }
-      <button type="button" class="row-timer-btn ${isTimerRunning ? "is-running" : ""}" data-toggle-timer="${task.id}" title="${isTimerRunning ? "Parar timer" : "Iniciar timer"}">
+      <button type="button" class="row-timer-btn ${isTimerRunning ? "is-running" : ""}" data-toggle-timer="${task.id}" title="${timerTitle}" aria-label="${esc(timerAria)}">
         ${icons.clock}${
           isTimerRunning
             ? `<span data-timer-elapsed>${fmtElapsed(store.activeTimer.started_at)}</span>${icons.stopSm}`
@@ -37,29 +44,32 @@ function renderRow(task, { showProject = false, virtual = false } = {}) {
       ${priorityIcon(task.priority)}
       ${
         dueInfo
-          ? `<span class="due-pill ${dueInfo.tone}" title="Fecha límite: ${esc(task.due_date)}">${esc(dueInfo.text)}</span>`
+          ? `<span class="due-pill ${dueInfo.tone}" title="${esc(t("due.tooltip", { date: task.due_date }))}">${esc(dueInfo.text)}</span>`
           : ""
       }
       ${task.total_minutes ? `<span class="m">${fmtMinutes(task.total_minutes)}</span>` : ""}
-      <span class="av" title="${esc(assignee)}">${esc(assignee[0].toUpperCase())}</span>
+      <span class="av" title="${esc(assignee)}" aria-hidden="true">${esc(assignee[0].toUpperCase())}</span>
     </div>
   `;
 }
 
-function renderGroups(tasks, { showProject = false, emptyText = "Aún no hay tareas en este proyecto." } = {}) {
-  const html = STATUSES.map((label, idx) => {
-    const status = idx + 1;
-    const items = tasks.filter((t) => t.status === status);
-    if (items.length === 0) return "";
-    return `
+function renderGroups(tasks, { showProject = false, emptyText = t("tasks.emptyProject") } = {}) {
+  const statuses = getStatuses();
+  const html = statuses
+    .map((label, idx) => {
+      const status = idx + 1;
+      const items = tasks.filter((tItem) => tItem.status === status);
+      if (items.length === 0) return "";
+      return `
       <div class="grp">
-        <p class="gh"><span class="sd s${status}"></span>${label} (${items.length})</p>
+        <p class="gh"><span class="sd s${status}"></span>${esc(label)} (${items.length})</p>
         <div class="grp-list">
-          ${items.map((t) => renderRow(t, { showProject })).join("")}
+          ${items.map((tItem) => renderRow(tItem, { showProject })).join("")}
         </div>
       </div>
     `;
-  }).join("");
+    })
+    .join("");
 
   return html || `<p class="m">${esc(emptyText)}</p>`;
 }
@@ -83,20 +93,31 @@ function handleTaskClick(e) {
   }
 }
 
+function handleTaskKeyDown(e) {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  const target = e.target;
+  if (!(target instanceof Element) || !target.matches("[data-task-id]")) return;
+  e.preventDefault();
+  selectTask(Number(target.dataset.taskId));
+}
+
 function renderTasksInto(scrollContainer, host, tasks, { showProject = false, emptyText } = {}) {
   cleanupVirtualList();
 
   if (tasks.length <= VIRTUAL_THRESHOLD) {
     host.innerHTML = renderGroups(tasks, { showProject, emptyText });
     host.onclick = handleTaskClick;
+    host.onkeydown = handleTaskKeyDown;
     return;
   }
 
   host.onclick = null;
+  host.onkeydown = handleTaskKeyDown;
+  const statuses = getStatuses();
   const flatItems = [];
-  STATUSES.forEach((label, idx) => {
+  statuses.forEach((label, idx) => {
     const status = idx + 1;
-    const group = tasks.filter((t) => t.status === status);
+    const group = tasks.filter((tItem) => tItem.status === status);
     if (group.length === 0) return;
     flatItems.push({ type: "header", status, label, count: group.length, height: 38 });
     for (const task of group) {
@@ -110,7 +131,7 @@ function renderTasksInto(scrollContainer, host, tasks, { showProject = false, em
     items: flatItems,
     renderItem: (item) =>
       item.type === "header"
-        ? `<div class="vrow-header"><span class="sd s${item.status}"></span>${item.label} (${item.count})</div>`
+        ? `<div class="vrow-header"><span class="sd s${item.status}"></span>${esc(item.label)} (${item.count})</div>`
         : renderRow(item.task, { showProject, virtual: true }),
     onClick: handleTaskClick,
   });
@@ -122,13 +143,13 @@ export function renderProjectView(container) {
 
   if (!project) {
     container.innerHTML = `
-      <h2>Taskflow</h2>
-      <p class="m" style="margin-bottom:14px">Crea un proyecto para empezar a añadir tareas.</p>
-      <button id="empty-new-project" class="pri">+ Nuevo proyecto</button>
+      <h1>Taskflow</h1>
+      <p class="m" style="margin-bottom:14px">${t("tasks.emptyNoProjects")}</p>
+      <button id="empty-new-project" class="pri">${t("tasks.newProjectBtn")}</button>
     `;
     container.querySelector("#empty-new-project").addEventListener("click", () => {
       openProjectModal({
-        title: "Nuevo proyecto",
+        title: t("nav.newProject"),
         folders: store.folders,
         onSave: ({ name, color, folderId }) => addProject(name, color, folderId),
       });
@@ -138,11 +159,11 @@ export function renderProjectView(container) {
 
   container.innerHTML = `
     <div class="page-head">
-      <h2><i class="dot" style="background:${esc(project.color)}"></i> ${esc(project.name)}</h2>
+      <h1><i class="dot" style="background:${esc(project.color)}"></i> ${esc(project.name)}</h1>
     </div>
     <div class="add">
-      <input id="new-task-input" placeholder="Nombre de la nueva tarea" />
-      <button id="new-task-btn" class="pri">Añadir</button>
+      <input id="new-task-input" placeholder="${t("tasks.newTaskPlaceholder")}" aria-label="${t("tasks.newTaskPlaceholder")}" />
+      <button id="new-task-btn" class="pri">${t("common.add")}</button>
     </div>
     <div id="task-list-host"></div>
   `;
@@ -164,25 +185,25 @@ export function renderProjectView(container) {
 
   renderTasksInto(container, container.querySelector("#task-list-host"), store.tasks, {
     showProject: false,
-    emptyText: "Aún no hay tareas en este proyecto.",
+    emptyText: t("tasks.emptyProject"),
   });
 }
 
 export function renderMyTasksView(container) {
   cleanupVirtualList();
-  const openCount = store.tasks.filter((t) => t.status !== 3).length;
-  const totalMinutes = store.tasks.reduce((sum, t) => sum + (t.total_minutes || 0), 0);
+  const openCount = store.tasks.filter((tItem) => tItem.status !== 3).length;
+  const totalMinutes = store.tasks.reduce((sum, tItem) => sum + (tItem.total_minutes || 0), 0);
 
   container.innerHTML = `
     <div class="page-head">
-      <h2>Mis tareas</h2>
-      <span class="m">${openCount} abiertas, ${fmtMinutes(totalMinutes)} registradas</span>
+      <h1>${t("nav.mine")}</h1>
+      <span class="m">${esc(t("tasks.mineSummary", { open: openCount, time: fmtMinutes(totalMinutes) }))}</span>
     </div>
     <div id="task-list-host"></div>
   `;
 
   renderTasksInto(container, container.querySelector("#task-list-host"), store.tasks, {
     showProject: true,
-    emptyText: "No tienes tareas asignadas en ningún proyecto.",
+    emptyText: t("tasks.emptyMine"),
   });
 }

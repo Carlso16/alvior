@@ -1,6 +1,7 @@
 import { getAnalytics } from "../db/client.js";
+import { getStatuses, t } from "../i18n/index.js";
 import { setAnalyticsFilter, store } from "../state/store.js";
-import { esc, fmtMinutes, STATUSES, today } from "../utils/format.js";
+import { esc, fmtMinutes, today } from "../utils/format.js";
 import { icons } from "../utils/icons.js";
 
 let analyticsToken = 0;
@@ -21,7 +22,7 @@ function resolveScopeTrigger(scope) {
     const id = Number(scope.slice(7));
     const folder = store.folders.find((f) => f.id === id);
     if (folder) {
-      return `<span class="folder-ic" style="color:${esc(folder.color || "#64748b")}">${icons.folder}</span><span>${esc(folder.name)}</span>`;
+      return `<span class="folder-ic" style="color:${esc(folder.color || "var(--mu)")}">${icons.folder}</span><span>${esc(folder.name)}</span>`;
     }
   } else if (scope.startsWith("project:")) {
     const id = Number(scope.slice(8));
@@ -30,7 +31,7 @@ function resolveScopeTrigger(scope) {
       return `<i class="dot" style="background:${esc(proj.color)}"></i><span>${esc(proj.name)}</span>`;
     }
   }
-  return `<span>Todos los proyectos</span>`;
+  return `<span>${t("analytics.allProjects")}</span>`;
 }
 
 function renderScopeTreeMenu(currentScope) {
@@ -40,10 +41,11 @@ function renderScopeTreeMenu(currentScope) {
     .map((f) => {
       const children = store.projects.filter((p) => p.folder_id === f.id);
       const fVal = `folder:${f.id}`;
+      const fSel = currentScope === fVal;
       return `
         <div class="tree-group">
-          <button type="button" class="tree-opt tree-folder ${currentScope === fVal ? "is-selected" : ""}" data-scope-opt="${fVal}">
-            <span class="folder-ic" style="color:${esc(f.color || "#64748b")}">${icons.folder}</span>
+          <button type="button" role="option" aria-selected="${fSel}" class="tree-opt tree-folder ${fSel ? "is-selected" : ""}" data-scope-opt="${fVal}">
+            <span class="folder-ic" style="color:${esc(f.color || "var(--mu)")}">${icons.folder}</span>
             <span class="tree-label">${esc(f.name)}</span>
             <span class="tree-meta">${children.length}</span>
           </button>
@@ -53,8 +55,9 @@ function renderScopeTreeMenu(currentScope) {
                   ${children
                     .map((p) => {
                       const pVal = `project:${p.id}`;
+                      const pSel = currentScope === pVal;
                       return `
-                        <button type="button" class="tree-opt ${currentScope === pVal ? "is-selected" : ""}" data-scope-opt="${pVal}">
+                        <button type="button" role="option" aria-selected="${pSel}" class="tree-opt ${pSel ? "is-selected" : ""}" data-scope-opt="${pVal}">
                           <i class="dot" style="background:${esc(p.color)}"></i>
                           <span class="tree-label">${esc(p.name)}</span>
                         </button>
@@ -72,8 +75,9 @@ function renderScopeTreeMenu(currentScope) {
   const rootItems = rootProjects
     .map((p) => {
       const pVal = `project:${p.id}`;
+      const pSel = currentScope === pVal;
       return `
-        <button type="button" class="tree-opt ${currentScope === pVal ? "is-selected" : ""}" data-scope-opt="${pVal}">
+        <button type="button" role="option" aria-selected="${pSel}" class="tree-opt ${pSel ? "is-selected" : ""}" data-scope-opt="${pVal}">
           <i class="dot" style="background:${esc(p.color)}"></i>
           <span class="tree-label">${esc(p.name)}</span>
         </button>
@@ -81,9 +85,10 @@ function renderScopeTreeMenu(currentScope) {
     })
     .join("");
 
+  const allSel = currentScope === "all";
   return `
-    <button type="button" class="tree-opt ${currentScope === "all" ? "is-selected" : ""}" data-scope-opt="all">
-      <span class="tree-label">Todos los proyectos</span>
+    <button type="button" role="option" aria-selected="${allSel}" class="tree-opt ${allSel ? "is-selected" : ""}" data-scope-opt="all">
+      <span class="tree-label">${t("analytics.allProjects")}</span>
     </button>
     ${folderItems || rootItems ? `<div class="tree-sep"></div>` : ""}
     ${folderItems}
@@ -91,7 +96,7 @@ function renderScopeTreeMenu(currentScope) {
   `;
 }
 
-function renderBars(rows, { emptyText = "Sin datos en este periodo", defaultColor = "var(--ac)" } = {}) {
+function renderBars(rows, { emptyText, defaultColor = "var(--ac)" } = {}) {
   if (!rows.length || rows.every((r) => !r.minutes)) {
     return `<p class="m" style="margin:6px 0">${esc(emptyText)}</p>`;
   }
@@ -121,30 +126,33 @@ function renderStatusBreakdown(byStatus) {
   const counts = [1, 2, 3].map((s) => map.get(s) || 0);
   const total = counts.reduce((a, b) => a + b, 0);
   const colors = ["var(--warn)", "var(--ac)", "var(--ok)"];
+  const statuses = getStatuses();
 
   if (total === 0) {
-    return `<p class="m" style="margin:6px 0">Sin tareas en esta selección</p>`;
+    return `<p class="m" style="margin:6px 0">${t("analytics.emptyStatus")}</p>`;
   }
 
   return `
-    <div class="seg-bar" aria-label="Distribución de tareas por estado">
+    <div class="seg-bar" aria-label="${t("analytics.statusBarAria")}">
       ${counts
         .map((c, i) => (c > 0 ? `<div style="width:${(c / total) * 100}%;background:${colors[i]}"></div>` : ""))
         .join("")}
     </div>
-    ${STATUSES.map((label, i) => {
-      const c = counts[i];
-      const pct = Math.round((c / total) * 100);
-      return `
+    ${statuses
+      .map((label, i) => {
+        const c = counts[i];
+        const pct = Math.round((c / total) * 100);
+        return `
         <div class="bar-row">
-          <span class="bar-label"><span class="sd s${i + 1}"></span><span>${label}</span></span>
+          <span class="bar-label"><span class="sd s${i + 1}"></span><span>${esc(label)}</span></span>
           <div class="bar-track">
             <div class="bar-fill" style="width:${pct}%;background:${colors[i]}"></div>
           </div>
           <span class="bar-val">${c}</span>
         </div>
       `;
-    }).join("")}
+      })
+      .join("")}
   `;
 }
 
@@ -154,11 +162,11 @@ export function renderAnalyticsView(container) {
 
   container.innerHTML = `
     <div class="page-head">
-      <h2>Análisis</h2>
+      <h1>${t("analytics.title")}</h1>
     </div>
     <div class="filter-bar">
       <div class="tree-select" id="an-scope-wrap">
-        <button type="button" id="an-scope-trigger" class="tree-trigger" aria-haspopup="listbox" aria-expanded="false">
+        <button type="button" id="an-scope-trigger" class="tree-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="${t("analytics.scopeAria")}">
           <span class="tree-trigger-val">${resolveScopeTrigger(scope)}</span>
           <span class="tree-caret">${icons.chevron}</span>
         </button>
@@ -167,58 +175,90 @@ export function renderAnalyticsView(container) {
         </div>
       </div>
       <label class="date-field">
-        <span class="m">Desde</span>
+        <span class="m">${t("analytics.from")}</span>
         <input id="an-from" type="date" value="${esc(dateFrom)}" />
       </label>
       <label class="date-field">
-        <span class="m">Hasta</span>
+        <span class="m">${t("analytics.to")}</span>
         <input id="an-to" type="date" value="${esc(dateTo)}" />
       </label>
       <div class="preset-group">
-        <button type="button" data-preset="all">Todo</button>
-        <button type="button" data-preset="7d">7 días</button>
-        <button type="button" data-preset="30d">30 días</button>
-        <button type="button" data-preset="month">Este mes</button>
+        <button type="button" data-preset="all">${t("analytics.presetAll")}</button>
+        <button type="button" data-preset="7d">${t("analytics.preset7d")}</button>
+        <button type="button" data-preset="30d">${t("analytics.preset30d")}</button>
+        <button type="button" data-preset="month">${t("analytics.presetMonth")}</button>
       </div>
     </div>
-    <div id="an-content"><p class="m">Cargando datos…</p></div>
+    <div id="an-content"><p class="m">${t("common.loadingData")}</p></div>
   `;
 
   const wrap = container.querySelector("#an-scope-wrap");
   const trigger = container.querySelector("#an-scope-trigger");
   const menu = container.querySelector("#an-scope-menu");
+  const options = [...menu.querySelectorAll("[data-scope-opt]")];
 
-  const closeMenu = () => {
+  const closeMenu = (restoreFocus = false) => {
     menu.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
     document.removeEventListener("click", onOutsideClick);
     document.removeEventListener("keydown", onEsc);
+    if (restoreFocus) trigger.focus();
+  };
+
+  const openMenu = () => {
+    menu.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    document.addEventListener("click", onOutsideClick);
+    document.addEventListener("keydown", onEsc);
+    const activeOpt = menu.querySelector('[aria-selected="true"]') || options[0];
+    if (activeOpt) activeOpt.focus();
   };
 
   const onOutsideClick = (e) => {
-    if (!wrap.contains(e.target)) closeMenu();
+    if (!wrap.contains(e.target)) closeMenu(false);
   };
 
   const onEsc = (e) => {
-    if (e.key === "Escape") closeMenu();
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeMenu(true);
+    }
   };
 
   trigger.addEventListener("click", (e) => {
     e.stopPropagation();
-    const opening = menu.hidden;
-    menu.hidden = !opening;
-    trigger.setAttribute("aria-expanded", String(opening));
-    if (opening) {
-      document.addEventListener("click", onOutsideClick);
-      document.addEventListener("keydown", onEsc);
-    } else {
-      closeMenu();
+    if (menu.hidden) openMenu();
+    else closeMenu(false);
+  });
+
+  trigger.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (menu.hidden) openMenu();
     }
   });
 
-  menu.querySelectorAll("[data-scope-opt]").forEach((btn) => {
+  menu.addEventListener("keydown", (e) => {
+    if (!options.length) return;
+    const idx = options.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      options[(idx + 1) % options.length].focus();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      options[(idx - 1 + options.length) % options.length].focus();
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      options[0].focus();
+    } else if (e.key === "End") {
+      e.preventDefault();
+      options[options.length - 1].focus();
+    }
+  });
+
+  options.forEach((btn) => {
     btn.addEventListener("click", () => {
-      closeMenu();
+      closeMenu(true);
       setAnalyticsFilter({ scope: btn.dataset.scopeOpt });
     });
   });
@@ -240,6 +280,14 @@ export function renderAnalyticsView(container) {
     });
   });
 
+  if (dateFrom && dateTo && dateFrom > dateTo) {
+    const content = container.querySelector("#an-content");
+    if (content) {
+      content.innerHTML = `<p class="m late">${esc(t("analytics.invalidRange", { from: dateFrom, to: dateTo }))}</p>`;
+    }
+    return;
+  }
+
   getAnalytics({ scope, dateFrom, dateTo })
     .then(({ byProject, byUser, byStatus, topTasks }) => {
       if (token !== analyticsToken) return;
@@ -256,55 +304,55 @@ export function renderAnalyticsView(container) {
       content.innerHTML = `
         <div class="kpi-strip">
           <div class="kpi">
-            <span class="kpi-label">Tiempo registrado</span>
+            <span class="kpi-label">${t("analytics.kpiTime")}</span>
             <span class="kpi-value">${fmtMinutes(totalMinutes)}</span>
           </div>
           <div class="kpi">
-            <span class="kpi-label">Tareas abiertas</span>
+            <span class="kpi-label">${t("analytics.kpiOpen")}</span>
             <span class="kpi-value">${activeTasks}</span>
           </div>
           <div class="kpi">
-            <span class="kpi-label">Completadas</span>
+            <span class="kpi-label">${t("analytics.kpiDone")}</span>
             <span class="kpi-value">${doneTasks}</span>
           </div>
           <div class="kpi">
-            <span class="kpi-label">Avance</span>
+            <span class="kpi-label">${t("analytics.kpiProgress")}</span>
             <span class="kpi-value">${donePct}%</span>
           </div>
         </div>
 
         <div class="stats-grid">
           <section class="stat-panel">
-            <h3>Horas por proyecto</h3>
+            <h2>${t("analytics.byProject")}</h2>
             ${renderBars(
               byProject.map((p) => ({ label: p.name, minutes: Number(p.minutes), color: p.color, dotColor: p.color })),
-              { emptyText: "Sin tiempo registrado en los proyectos" }
+              { emptyText: t("analytics.emptyProjects") }
             )}
           </section>
 
           <section class="stat-panel">
-            <h3>Horas por persona</h3>
+            <h2>${t("analytics.byUser")}</h2>
             ${renderBars(
-              byUser.map((u) => ({ label: u.name, minutes: Number(u.minutes) })),
-              { emptyText: "Sin tiempo registrado por persona" }
+              byUser.map((u) => ({ label: u.name || t("common.unassigned"), minutes: Number(u.minutes) })),
+              { emptyText: t("analytics.emptyUsers") }
             )}
           </section>
 
           <section class="stat-panel">
-            <h3>Tareas por estado</h3>
+            <h2>${t("analytics.byStatus")}</h2>
             ${renderStatusBreakdown(byStatus)}
           </section>
 
           <section class="stat-panel">
-            <h3>Tareas con más tiempo</h3>
+            <h2>${t("analytics.topTasks")}</h2>
             ${renderBars(
-              topTasks.map((t) => ({
-                label: t.title,
-                minutes: Number(t.minutes),
-                color: t.project_color,
-                dotColor: t.project_color,
+              topTasks.map((tk) => ({
+                label: tk.title,
+                minutes: Number(tk.minutes),
+                color: tk.project_color,
+                dotColor: tk.project_color,
               })),
-              { emptyText: "Sin tareas con tiempo registrado" }
+              { emptyText: t("analytics.emptyTasks") }
             )}
           </section>
         </div>
@@ -313,6 +361,6 @@ export function renderAnalyticsView(container) {
     .catch((err) => {
       if (token !== analyticsToken) return;
       const content = container.querySelector("#an-content");
-      if (content) content.innerHTML = `<p class="m late">Error cargando análisis: ${esc(String(err))}</p>`;
+      if (content) content.innerHTML = `<p class="m late">${esc(t("analytics.loadError", { err: String(err) }))}</p>`;
     });
 }

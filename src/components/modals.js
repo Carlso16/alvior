@@ -1,16 +1,59 @@
+import { t } from "../i18n/index.js";
 import { esc, PROJECT_COLORS } from "../utils/format.js";
 import { icons } from "../utils/icons.js";
 
 let activeModalCleanup = null;
 
+function getFocusable(container) {
+  return [...container.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')];
+}
+
 function closeModal() {
   if (activeModalCleanup) {
-    activeModalCleanup();
+    const fn = activeModalCleanup;
     activeModalCleanup = null;
+    fn();
   }
   const root = document.getElementById("modal-root");
   root.hidden = true;
   root.innerHTML = "";
+}
+
+function bindDialogLifecycle(root, onExtraClose) {
+  const prevFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+  const onKeyDown = (e) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      closeModal();
+      return;
+    }
+    if (e.key === "Tab") {
+      const focusables = getFocusable(root);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    }
+  };
+
+  document.addEventListener("keydown", onKeyDown);
+  root.onclick = (e) => {
+    if (e.target === root) closeModal();
+  };
+
+  activeModalCleanup = () => {
+    document.removeEventListener("keydown", onKeyDown);
+    root.onclick = null;
+    if (onExtraClose) onExtraClose();
+    if (prevFocus && prevFocus.isConnected) prevFocus.focus();
+  };
 }
 
 export function openProjectModal({
@@ -21,23 +64,24 @@ export function openProjectModal({
   folders = [],
   onSave,
 }) {
+  closeModal();
   const root = document.getElementById("modal-root");
   let selectedColor = initialColor;
 
   root.innerHTML = `
-    <div class="modal" role="dialog" aria-modal="true">
-      <h3>${esc(title)}</h3>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h3 id="modal-title">${esc(title)}</h3>
       <form id="project-form">
         <div class="modal-field">
-          <label for="project-name">Nombre</label>
-          <input id="project-name" value="${esc(initialName)}" placeholder="Nombre del proyecto" required autofocus />
+          <label for="project-name">${t("modal.name")}</label>
+          <input id="project-name" value="${esc(initialName)}" placeholder="${t("modal.projectPlaceholder")}" required autofocus />
         </div>
         ${
           folders.length > 0
             ? `<div class="modal-field">
-                <label for="project-folder">Carpeta</label>
+                <label for="project-folder">${t("modal.folder")}</label>
                 <select id="project-folder">
-                  <option value="">Sin carpeta</option>
+                  <option value="">${t("modal.noFolder")}</option>
                   ${folders
                     .map(
                       (f) =>
@@ -49,23 +93,24 @@ export function openProjectModal({
             : ""
         }
         <div class="modal-field">
-          <label>Color</label>
+          <label>${t("modal.color")}</label>
           <div class="color-grid">
             ${PROJECT_COLORS.map(
               (c) =>
-                `<button type="button" class="color-opt ${c === selectedColor ? "selected" : ""}" data-color="${c}" style="background:${c}" title="${c}"></button>`
+                `<button type="button" class="color-opt ${c === selectedColor ? "selected" : ""}" data-color="${c}" style="background:${c}" title="${c}" aria-label="${esc(t("modal.colorAria", { color: c }))}"></button>`
             ).join("")}
           </div>
         </div>
         <div id="modal-error" class="m late" style="margin-top:8px;white-space:normal" hidden></div>
         <div class="modal-actions">
-          <button type="button" id="modal-cancel">Cancelar</button>
-          <button type="submit" class="pri">Guardar</button>
+          <button type="button" id="modal-cancel">${t("common.cancel")}</button>
+          <button type="submit" class="pri">${t("common.save")}</button>
         </div>
       </form>
     </div>
   `;
   root.hidden = false;
+  bindDialogLifecycle(root);
 
   const input = root.querySelector("#project-name");
   const folderSelect = root.querySelector("#project-folder");
@@ -81,9 +126,6 @@ export function openProjectModal({
   });
 
   root.querySelector("#modal-cancel").addEventListener("click", closeModal);
-  root.onclick = (e) => {
-    if (e.target === root) closeModal();
-  };
 
   root.querySelector("#project-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -102,35 +144,37 @@ export function openProjectModal({
 }
 
 export function openFolderModal({ title, initialName = "", initialColor = PROJECT_COLORS[0], onSave }) {
+  closeModal();
   const root = document.getElementById("modal-root");
   let selectedColor = initialColor;
 
   root.innerHTML = `
-    <div class="modal" role="dialog" aria-modal="true">
-      <h3>${esc(title)}</h3>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h3 id="modal-title">${esc(title)}</h3>
       <form id="folder-form">
         <div class="modal-field">
-          <label for="folder-name">Nombre de la carpeta</label>
-          <input id="folder-name" value="${esc(initialName)}" placeholder="Ej. Clientes, Personal…" required autofocus />
+          <label for="folder-name">${t("modal.folderName")}</label>
+          <input id="folder-name" value="${esc(initialName)}" placeholder="${t("modal.folderPlaceholder")}" required autofocus />
         </div>
         <div class="modal-field">
-          <label>Color</label>
+          <label>${t("modal.color")}</label>
           <div class="color-grid">
             ${PROJECT_COLORS.map(
               (c) =>
-                `<button type="button" class="color-opt ${c === selectedColor ? "selected" : ""}" data-color="${c}" style="background:${c}" title="${c}"></button>`
+                `<button type="button" class="color-opt ${c === selectedColor ? "selected" : ""}" data-color="${c}" style="background:${c}" title="${c}" aria-label="${esc(t("modal.colorAria", { color: c }))}"></button>`
             ).join("")}
           </div>
         </div>
         <div id="modal-error" class="m late" style="margin-top:8px;white-space:normal" hidden></div>
         <div class="modal-actions">
-          <button type="button" id="modal-cancel">Cancelar</button>
-          <button type="submit" class="pri">Guardar</button>
+          <button type="button" id="modal-cancel">${t("common.cancel")}</button>
+          <button type="submit" class="pri">${t("common.save")}</button>
         </div>
       </form>
     </div>
   `;
   root.hidden = false;
+  bindDialogLifecycle(root);
 
   const input = root.querySelector("#folder-name");
   const errorEl = root.querySelector("#modal-error");
@@ -145,9 +189,6 @@ export function openFolderModal({ title, initialName = "", initialColor = PROJEC
   });
 
   root.querySelector("#modal-cancel").addEventListener("click", closeModal);
-  root.onclick = (e) => {
-    if (e.target === root) closeModal();
-  };
 
   root.querySelector("#folder-form").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -164,24 +205,67 @@ export function openFolderModal({ title, initialName = "", initialColor = PROJEC
   });
 }
 
-export function openConfirmModal({ title, message, confirmLabel = "Eliminar", onConfirm }) {
+export function openQuickUserModal({ onSave }) {
+  closeModal();
+  const root = document.getElementById("modal-root");
+
+  root.innerHTML = `
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h3 id="modal-title">${t("modal.newPerson")}</h3>
+      <form id="quick-user-form">
+        <div class="modal-field">
+          <label for="quick-user-name">${t("modal.name")}</label>
+          <input id="quick-user-name" placeholder="${t("modal.personPlaceholder")}" required autofocus />
+        </div>
+        <div id="modal-error" class="m late" style="margin-top:8px;white-space:normal" hidden></div>
+        <div class="modal-actions">
+          <button type="button" id="modal-cancel">${t("common.cancel")}</button>
+          <button type="submit" class="pri">${t("common.add")}</button>
+        </div>
+      </form>
+    </div>
+  `;
+  root.hidden = false;
+  bindDialogLifecycle(root);
+
+  const input = root.querySelector("#quick-user-name");
+  const errorEl = root.querySelector("#modal-error");
+  input.focus();
+  root.querySelector("#modal-cancel").addEventListener("click", closeModal);
+
+  root.querySelector("#quick-user-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (!name) return;
+    errorEl.hidden = true;
+    try {
+      await onSave(name);
+      closeModal();
+    } catch (err) {
+      errorEl.textContent = String(err);
+      errorEl.hidden = false;
+    }
+  });
+}
+
+export function openConfirmModal({ title, message, confirmLabel = t("common.delete"), onConfirm }) {
+  closeModal();
   const root = document.getElementById("modal-root");
   root.innerHTML = `
-    <div class="modal" role="dialog" aria-modal="true">
-      <h3>${esc(title)}</h3>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h3 id="modal-title">${esc(title)}</h3>
       <p class="m" style="white-space:normal;margin:0 0 12px">${esc(message)}</p>
       <div class="modal-actions">
-        <button type="button" id="modal-cancel">Cancelar</button>
+        <button type="button" id="modal-cancel">${t("common.cancel")}</button>
         <button type="button" id="modal-confirm" class="danger">${esc(confirmLabel)}</button>
       </div>
     </div>
   `;
   root.hidden = false;
+  bindDialogLifecycle(root);
 
+  root.querySelector("#modal-cancel").focus();
   root.querySelector("#modal-cancel").addEventListener("click", closeModal);
-  root.onclick = (e) => {
-    if (e.target === root) closeModal();
-  };
   root.querySelector("#modal-confirm").addEventListener("click", async () => {
     await onConfirm();
     closeModal();
@@ -279,34 +363,23 @@ export function openPreviewModal({ filename, kind, blobUrl, textContent = "", on
   }
 
   root.innerHTML = `
-    <div class="modal modal-preview" role="dialog" aria-modal="true">
+    <div class="modal modal-preview" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="preview-head">
-        <h3 title="${esc(filename)}">${esc(filename)}</h3>
+        <h3 id="modal-title" title="${esc(filename)}">${esc(filename)}</h3>
         <div class="preview-acts">
-          <button type="button" id="pv-download" title="Guardar copia">${icons.download}<span>Guardar</span></button>
-          <button type="button" id="pv-external" title="Abrir con app del sistema">${icons.external}<span>Abrir</span></button>
-          <button type="button" id="pv-close" class="icon-box" title="Cerrar">${icons.close}</button>
+          <button type="button" id="pv-download" title="${t("drawer.saveCopy")}">${icons.download}<span>${t("common.save")}</span></button>
+          <button type="button" id="pv-external" title="${t("drawer.openExternal")}">${icons.external}<span>${t("modal.previewOpen")}</span></button>
+          <button type="button" id="pv-close" class="icon-box" title="${t("common.close")}" aria-label="${t("modal.previewCloseAria")}">${icons.close}</button>
         </div>
       </div>
       ${bodyHtml}
     </div>
   `;
   root.hidden = false;
+  bindDialogLifecycle(root, onClose);
 
-  const onKey = (e) => {
-    if (e.key === "Escape") closeModal();
-  };
-  document.addEventListener("keydown", onKey);
-
-  activeModalCleanup = () => {
-    document.removeEventListener("keydown", onKey);
-    if (onClose) onClose();
-  };
-
+  root.querySelector("#pv-close").focus();
   root.querySelector("#pv-close").addEventListener("click", closeModal);
-  root.onclick = (e) => {
-    if (e.target === root) closeModal();
-  };
   root.querySelector("#pv-download").addEventListener("click", () => onDownload && onDownload());
   root.querySelector("#pv-external").addEventListener("click", () => onOpenExternal && onOpenExternal());
 }
@@ -318,14 +391,14 @@ export function openUsersModal({ getUsers, onAdd, onDelete }) {
   const paint = () => {
     const users = getUsers();
     root.innerHTML = `
-      <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
         <div class="modal-head-row">
-          <h3>Personas</h3>
-          <button type="button" id="modal-close" class="icon-box" title="Cerrar">${icons.close}</button>
+          <h3 id="modal-title">${t("nav.people")}</h3>
+          <button type="button" id="modal-close" class="icon-box" title="${t("common.close")}" aria-label="${t("common.close")}">${icons.close}</button>
         </div>
         <form id="user-add-form" class="add" style="margin-bottom:12px">
-          <input id="new-user-name" placeholder="Nombre de la persona" required />
-          <button type="submit" class="pri">Añadir</button>
+          <input id="new-user-name" placeholder="${t("modal.personNamePlaceholder")}" aria-label="${t("modal.personNamePlaceholder")}" required />
+          <button type="submit" class="pri">${t("common.add")}</button>
         </form>
         <div id="modal-error" class="m late" style="margin-bottom:8px;white-space:normal" hidden></div>
         <div class="people-list">
@@ -333,12 +406,12 @@ export function openUsersModal({ getUsers, onAdd, onDelete }) {
             .map(
               (u) => `
             <div class="people-row">
-              <span class="av">${esc(u.name[0].toUpperCase())}</span>
+              <span class="av" aria-hidden="true">${esc(u.name[0].toUpperCase())}</span>
               <span class="people-name">${esc(u.name)}</span>
               ${
                 u.id === 1
-                  ? `<span class="m">Principal</span>`
-                  : `<button type="button" class="icon-btn is-del" data-del-user="${u.id}" title="Eliminar persona">${icons.close}</button>`
+                  ? `<span class="m">${t("common.primary")}</span>`
+                  : `<button type="button" class="icon-btn is-del" data-del-user="${u.id}" title="${t("common.delete")}" aria-label="${esc(t("modal.deletePersonOf", { name: u.name }))}">${icons.close}</button>`
               }
             </div>`
             )
@@ -350,10 +423,8 @@ export function openUsersModal({ getUsers, onAdd, onDelete }) {
 
     const errEl = root.querySelector("#modal-error");
     const input = root.querySelector("#new-user-name");
+    input.focus();
     root.querySelector("#modal-close").addEventListener("click", closeModal);
-    root.onclick = (e) => {
-      if (e.target === root) closeModal();
-    };
 
     root.querySelector("#user-add-form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -383,6 +454,7 @@ export function openUsersModal({ getUsers, onAdd, onDelete }) {
     });
   };
 
+  bindDialogLifecycle(root);
   paint();
 }
 
@@ -391,26 +463,28 @@ export function openBackupModal({ onExport, onImport }) {
   const root = document.getElementById("modal-root");
 
   root.innerHTML = `
-    <div class="modal" role="dialog" aria-modal="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-head-row">
-        <h3>Copia de seguridad</h3>
-        <button type="button" id="modal-close" class="icon-box" title="Cerrar">${icons.close}</button>
+        <h3 id="modal-title">${t("nav.backupTitle")}</h3>
+        <button type="button" id="modal-close" class="icon-box" title="${t("common.close")}" aria-label="${t("common.close")}">${icons.close}</button>
       </div>
       <p class="m" style="white-space:normal;margin:0 0 14px">
-        Exporta o restaura tu base de datos SQLite y todos los archivos adjuntos en un único archivo .zip.
+        ${t("modal.backupDesc")}
       </p>
       <div class="backup-actions">
-        <button type="button" id="bk-export" class="pri">${icons.download}<span>Exportar copia (.zip)</span></button>
-        <button type="button" id="bk-import">${icons.upload}<span>Restaurar desde .zip</span></button>
+        <button type="button" id="bk-export" class="pri">${icons.download}<span>${t("modal.backupExport")}</span></button>
+        <button type="button" id="bk-import">${icons.upload}<span>${t("modal.backupImport")}</span></button>
       </div>
       <div id="bk-status" class="backup-msg" hidden></div>
     </div>
   `;
   root.hidden = false;
+  bindDialogLifecycle(root);
 
   const statusEl = root.querySelector("#bk-status");
   const exportBtn = root.querySelector("#bk-export");
   const importBtn = root.querySelector("#bk-import");
+  exportBtn.focus();
 
   const setBusy = (busy) => {
     exportBtn.disabled = busy;
@@ -424,9 +498,6 @@ export function openBackupModal({ onExport, onImport }) {
   };
 
   root.querySelector("#modal-close").addEventListener("click", closeModal);
-  root.onclick = (e) => {
-    if (e.target === root) closeModal();
-  };
 
   exportBtn.addEventListener("click", async () => {
     setBusy(true);

@@ -1,5 +1,5 @@
-export const STATUSES = ["Pendiente", "En curso", "Hecha"];
-export const PRIORITIES = ["Sin prioridad", "Muy baja", "Baja", "Media", "Alta", "Urgente"];
+import { t } from "../i18n/index.js";
+
 export const PROJECT_COLORS = [
   "#5b5bd6",
   "#30a46c",
@@ -36,13 +36,13 @@ export function dueCountdown(dueDate, status) {
   let text;
   if (diff < 0) {
     const abs = Math.abs(diff);
-    text = abs === 1 ? "Hace 1 día" : `Hace ${abs} días`;
+    text = abs === 1 ? t("due.lateOne") : t("due.lateMany", { n: abs });
   } else if (diff === 0) {
-    text = "Hoy";
+    text = t("due.today");
   } else if (diff === 1) {
-    text = "Queda 1 día";
+    text = t("due.leftOne");
   } else {
-    text = `Quedan ${diff} días`;
+    text = t("due.leftMany", { n: diff });
   }
 
   let tone = "due-ok";

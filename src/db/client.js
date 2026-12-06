@@ -1,4 +1,5 @@
 import Database from "@tauri-apps/plugin-sql";
+import { t } from "../i18n/index.js";
 import { runMigrations } from "./migrations.js";
 
 let dbPromise = null;
@@ -42,14 +43,23 @@ export async function listUsers() {
 }
 
 export async function createUser(name) {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error(t("error.emptyName"));
   const db = await getDb();
-  const res = await db.execute(`INSERT INTO users (name) VALUES ($1)`, [name.trim()]);
-  return res.lastInsertId;
+  try {
+    const res = await db.execute(`INSERT INTO users (name) VALUES ($1)`, [trimmed]);
+    return res.lastInsertId;
+  } catch (err) {
+    if (String(err).includes("UNIQUE")) {
+      throw new Error(t("error.duplicateUser", { name: trimmed }));
+    }
+    throw err;
+  }
 }
 
 export async function deleteUser(id) {
   if (Number(id) === 1) {
-    throw new Error('El usuario principal "Yo" no se puede eliminar.');
+    throw new Error(t("error.primaryUserProtected"));
   }
   const db = await getDb();
   await db.execute(`DELETE FROM users WHERE id = $1`, [id]);
@@ -334,7 +344,7 @@ export async function getAnalytics({ scope = "all", dateFrom = "", dateTo = "" }
 
   // 2. Horas por persona (GROUP BY en SQL)
   const byUserPromise = db.select(
-    `SELECT COALESCE(u.name, 'Sin asignar') AS name, SUM(te.minutes) AS minutes
+    `SELECT u.name AS name, SUM(te.minutes) AS minutes
      FROM time_entries te
      JOIN tasks t ON t.id = te.task_id
      JOIN projects p ON p.id = t.project_id

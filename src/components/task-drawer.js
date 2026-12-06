@@ -11,6 +11,7 @@ import {
   listComments,
   listTimeEntries,
 } from "../db/client.js";
+import { getPriorities, getStatuses, t } from "../i18n/index.js";
 import {
   addUser,
   logTime,
@@ -21,14 +22,20 @@ import {
   store,
   toggleTimer,
 } from "../state/store.js";
-import { dueCountdown, esc, fmtBytes, fmtElapsed, fmtMinutes, PRIORITIES, STATUSES } from "../utils/format.js";
+import { dueCountdown, esc, fmtBytes, fmtElapsed, fmtMinutes } from "../utils/format.js";
 import { icons, priorityIcon } from "../utils/icons.js";
-import { openPreviewModal } from "./modals.js";
+import { openPreviewModal, openQuickUserModal } from "./modals.js";
 
 let renderToken = 0;
 let showTimeHistory = false;
-let lastRenderedTaskId = null;
-let thumbUrls = [];
+let drawerCache = {
+  taskId: null,
+  totalMinutes: null,
+  timeEntries: null,
+  attachments: null,
+  comments: null,
+  thumbMap: new Map(),
+};
 
 const IMAGE_MIME = {
   png: "image/png",
@@ -40,9 +47,16 @@ const IMAGE_MIME = {
   svg: "image/svg+xml",
 };
 
-function revokeThumbUrls() {
-  for (const url of thumbUrls) URL.revokeObjectURL(url);
-  thumbUrls = [];
+function resetDrawerCache() {
+  for (const url of drawerCache.thumbMap.values()) URL.revokeObjectURL(url);
+  drawerCache = {
+    taskId: null,
+    totalMinutes: null,
+    timeEntries: null,
+    attachments: null,
+    comments: null,
+    thumbMap: new Map(),
+  };
 }
 
 function getExt(filename) {
@@ -106,7 +120,7 @@ async function downloadAttachment(att, showError) {
     const bytes = await readFile(att.path, { baseDir: BaseDirectory.AppData });
     await writeFile(dest, bytes);
   } catch (err) {
-    showError(`No se pudo guardar: ${String(err)}`);
+    showError(t("drawer.saveError", { err: String(err) }));
   }
 }
 
@@ -115,7 +129,7 @@ async function openAttachmentExternal(att, showError) {
     const fullPath = await join(await appDataDir(), att.path);
     await openPath(fullPath);
   } catch (err) {
-    showError(`No se pudo abrir con el sistema: ${String(err)}`);
+    showError(t("drawer.externalError", { err: String(err) }));
   }
 }
 
@@ -149,11 +163,11 @@ async function previewAttachment(att, showError) {
       onClose: () => URL.revokeObjectURL(blobUrl),
     });
   } catch (err) {
-    showError(`No se pudo previsualizar: ${String(err)}`);
+    showError(t("drawer.previewError", { err: String(err) }));
   }
 }
 
-function renderAttachmentsSection(container, attachments, reload, token) {
+function renderAttachmentsSection(container, attachments, reloadAttachments, token) {
   const listEl = container.querySelector("#dr-attachments");
   const errEl = container.querySelector("#dr-att-error");
   if (!listEl) return;
@@ -164,10 +178,8 @@ function renderAttachmentsSection(container, attachments, reload, token) {
     errEl.hidden = false;
   };
 
-  revokeThumbUrls();
-
   if (attachments.length === 0) {
-    listEl.innerHTML = `<p class="m" style="margin:6px 0">Sin archivos adjuntos</p>`;
+    listEl.innerHTML = `<p class="m" style="margin:6px 0">${t("drawer.noAttachments")}</p>`;
     return;
   }
 
@@ -178,41 +190,51 @@ function renderAttachmentsSection(container, attachments, reload, token) {
       const isPdf = meta?.kind === "pdf";
       const isMd = meta?.kind === "markdown";
       const isTxt = meta?.kind === "text";
+      const cachedThumb = isImg ? drawerCache.thumbMap.get(a.id) : null;
       const badgeClass = isImg ? "is-img" : isPdf ? "is-pdf" : isMd || isTxt ? "is-doc" : "";
-      const thumbInner = isPdf ? `<span>PDF</span>` : isMd ? `<span>MD</span>` : isTxt ? `<span>TXT</span>` : icons.fileText;
+      const thumbInner = cachedThumb
+        ? `<img src="${cachedThumb}" alt="" />`
+        : isPdf
+          ? `<span>PDF</span>`
+          : isMd
+            ? `<span>MD</span>`
+            : isTxt
+              ? `<span>TXT</span>`
+              : icons.fileText;
+      const actionTitle = meta ? t("drawer.preview") : t("drawer.openFile");
       return `
         <div class="att-card" data-att-card="${a.id}">
-          <button type="button" class="att-thumb ${badgeClass}" data-preview-att="${a.id}" title="${meta ? "Previsualizar" : "Abrir archivo"}">
+          <button type="button" class="att-thumb ${badgeClass}" data-preview-att="${a.id}" title="${actionTitle}">
             ${thumbInner}
           </button>
-          <button type="button" class="att-info" data-preview-att="${a.id}" title="${meta ? "Previsualizar" : "Abrir archivo"}">
+          <button type="button" class="att-info" data-preview-att="${a.id}" title="${actionTitle}">
             <span class="att-name">${esc(a.filename)}</span>
             <span class="m">${fmtBytes(a.size)}</span>
           </button>
           <div class="att-actions">
             ${
               meta
-                ? `<button type="button" class="icon-btn" data-preview-att="${a.id}" title="Previsualizar">${icons.eye}</button>`
+                ? `<button type="button" class="icon-btn" data-preview-att="${a.id}" title="${t("drawer.preview")}" aria-label="${esc(t("drawer.previewOf", { name: a.filename }))}">${icons.eye}</button>`
                 : ""
             }
-            <button type="button" class="icon-btn" data-dl-att="${a.id}" title="Guardar copia">${icons.download}</button>
-            <button type="button" class="icon-btn" data-ext-att="${a.id}" title="Abrir con app del sistema">${icons.external}</button>
-            <button type="button" class="icon-btn is-del" data-del-att="${a.id}" title="Eliminar adjunto">${icons.close}</button>
+            <button type="button" class="icon-btn" data-dl-att="${a.id}" title="${t("drawer.saveCopy")}" aria-label="${esc(t("drawer.saveCopyOf", { name: a.filename }))}">${icons.download}</button>
+            <button type="button" class="icon-btn" data-ext-att="${a.id}" title="${t("drawer.openExternal")}" aria-label="${esc(t("drawer.openExternalOf", { name: a.filename }))}">${icons.external}</button>
+            <button type="button" class="icon-btn is-del" data-del-att="${a.id}" title="${t("drawer.deleteAttachment")}" aria-label="${esc(t("drawer.deleteAttachmentOf", { name: a.filename }))}">${icons.close}</button>
           </div>
         </div>
       `;
     })
     .join("");
 
-  // Cargar miniaturas locales de imagenes de forma asincrona
+  // Cargar solo miniaturas de imagenes que no esten ya en cache
   attachments.forEach(async (a) => {
     const meta = getPreviewKind(a.filename);
-    if (meta?.kind !== "image") return;
+    if (meta?.kind !== "image" || drawerCache.thumbMap.has(a.id)) return;
     try {
       const bytes = await readFile(a.path, { baseDir: BaseDirectory.AppData });
-      if (token !== renderToken) return;
+      if (token !== renderToken || drawerCache.taskId !== a.task_id) return;
       const url = URL.createObjectURL(new Blob([bytes], { type: meta.mime }));
-      thumbUrls.push(url);
+      drawerCache.thumbMap.set(a.id, url);
       const thumbBtn = listEl.querySelector(`[data-att-card="${a.id}"] .att-thumb`);
       if (thumbBtn) thumbBtn.innerHTML = `<img src="${url}" alt="" />`;
     } catch {
@@ -248,9 +270,14 @@ function renderAttachmentsSection(container, attachments, reload, token) {
     btn.addEventListener("click", async () => {
       const att = attachments.find((a) => a.id === Number(btn.dataset.delAtt));
       if (!att) return;
+      const cachedUrl = drawerCache.thumbMap.get(att.id);
+      if (cachedUrl) {
+        URL.revokeObjectURL(cachedUrl);
+        drawerCache.thumbMap.delete(att.id);
+      }
       await remove(att.path, { baseDir: BaseDirectory.AppData }).catch(() => {});
       await deleteAttachment(att.id);
-      await reload();
+      await reloadAttachments();
     });
   });
 }
@@ -261,7 +288,7 @@ function renderCommentsSection(container, comments, reload) {
 
   listEl.innerHTML =
     comments.length === 0
-      ? `<p class="m" style="margin:6px 0">Sin comentarios todavía</p>`
+      ? `<p class="m" style="margin:6px 0">${t("drawer.noComments")}</p>`
       : comments
           .map((c) => {
             const author = c.user_name || "Yo";
@@ -273,7 +300,7 @@ function renderCommentsSection(container, comments, reload) {
                   <div class="comment-head">
                     <span class="comment-author">${esc(author)}</span>
                     <span class="m">${esc(dateStr)}</span>
-                    <button type="button" class="icon-btn comment-del" data-del-comment="${c.id}" title="Eliminar comentario">${icons.close}</button>
+                    <button type="button" class="icon-btn comment-del" data-del-comment="${c.id}" title="${t("drawer.deleteComment")}" aria-label="${t("drawer.deleteComment")}">${icons.close}</button>
                   </div>
                   <div class="comment-body">${esc(c.body)}</div>
                 </div>
@@ -302,7 +329,7 @@ function renderTimeSection(container, entries) {
   wrap.innerHTML = `
     <button type="button" id="dr-time-history-toggle" class="history-toggle" aria-expanded="${showTimeHistory}">
       ${icons.history}
-      <span>${showTimeHistory ? "Ocultar historial" : `Ver historial (${entries.length})`}</span>
+      <span>${showTimeHistory ? t("drawer.hideHistory") : t("drawer.showHistory", { n: entries.length })}</span>
     </button>
     <div id="dr-time-entries" class="time-history-list" ${showTimeHistory ? "" : "hidden"}>
       ${entries
@@ -315,7 +342,7 @@ function renderTimeSection(container, entries) {
             <span class="time-dur">${fmtMinutes(e.minutes)}</span>
             ${e.note ? `<span class="m time-note">${esc(e.note)}</span>` : ""}
           </span>
-          <button type="button" class="icon-btn is-del" data-del-time="${e.id}" title="Eliminar registro">${icons.close}</button>
+          <button type="button" class="icon-btn is-del" data-del-time="${e.id}" title="${t("drawer.deleteTime")}" aria-label="${t("drawer.deleteTimeAria")}">${icons.close}</button>
         </div>`
         )
         .join("")}
@@ -329,6 +356,7 @@ function renderTimeSection(container, entries) {
 
   wrap.querySelectorAll("[data-del-time]").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      drawerCache.totalMinutes = null;
       await removeTimeEntry(Number(btn.dataset.delTime));
     });
   });
@@ -339,102 +367,105 @@ export function renderTaskDrawer() {
   const task = store.selectedTaskId ? store.tasks.find((t) => t.id === store.selectedTaskId) : null;
 
   if (!task) {
-    revokeThumbUrls();
-    lastRenderedTaskId = null;
+    resetDrawerCache();
     drawer.hidden = true;
     drawer.innerHTML = "";
     return;
   }
 
-  if (lastRenderedTaskId !== task.id) {
+  const isSameTask = drawerCache.taskId === task.id;
+  if (!isSameTask) {
+    resetDrawerCache();
+    drawerCache.taskId = task.id;
     showTimeHistory = false;
-    lastRenderedTaskId = task.id;
   }
 
   const token = ++renderToken;
   const project = store.projects.find((p) => p.id === task.project_id);
   const isTimerRunning = store.activeTimer?.task_id === task.id;
   const dueInfo = dueCountdown(task.due_date, task.status);
+  const statuses = getStatuses();
+  const priorities = getPriorities();
   drawer.hidden = false;
 
   drawer.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center">
       <span class="m">${esc(project?.name || "")}</span>
       <span style="display:inline-flex;gap:6px">
-        <button id="dr-delete" class="icon-box" title="Eliminar tarea">${icons.trash}</button>
-        <button id="dr-close" class="icon-box" title="Cerrar">${icons.close}</button>
+        <button type="button" id="dr-delete" class="icon-box" title="${t("drawer.deleteTask")}" aria-label="${t("drawer.deleteTask")}">${icons.trash}</button>
+        <button type="button" id="dr-close" class="icon-box" title="${t("common.close")}" aria-label="${t("drawer.close")}">${icons.close}</button>
       </span>
     </div>
-    <h3 id="dr-title" contenteditable="true">${esc(task.title)}</h3>
+    <h3 id="dr-title" contenteditable="true" role="textbox" aria-label="${t("drawer.titleAria")}">${esc(task.title)}</h3>
     <div class="f">
-      <label for="dr-status">Estado</label>
+      <label for="dr-status">${t("drawer.status")}</label>
       <select id="dr-status">
-        ${STATUSES.map((s, i) => `<option value="${i + 1}" ${task.status === i + 1 ? "selected" : ""}>${s}</option>`).join("")}
+        ${statuses.map((s, i) => `<option value="${i + 1}" ${task.status === i + 1 ? "selected" : ""}>${esc(s)}</option>`).join("")}
       </select>
 
-      <label for="dr-priority">Prioridad</label>
+      <label for="dr-priority">${t("drawer.priority")}</label>
       <div class="prio-select-wrap">
         ${priorityIcon(task.priority)}
         <select id="dr-priority" style="flex:1">
-          ${PRIORITIES.map((p, i) => `<option value="${i}" ${task.priority === i ? "selected" : ""}>${p}</option>`).join("")}
+          ${priorities.map((p, i) => `<option value="${i}" ${task.priority === i ? "selected" : ""}>${esc(p)}</option>`).join("")}
         </select>
       </div>
 
-      <label for="dr-assignee">Asignado</label>
+      <label for="dr-assignee">${t("drawer.assignee")}</label>
       <div style="display:flex;gap:6px">
         <select id="dr-assignee" style="flex:1">
-          <option value="">Sin asignar</option>
+          <option value="">${t("common.unassigned")}</option>
           ${store.users.map((u) => `<option value="${u.id}" ${task.assignee_id === u.id ? "selected" : ""}>${esc(u.name)}</option>`).join("")}
         </select>
-        <button type="button" id="dr-add-user" title="Añadir persona">+</button>
+        <button type="button" id="dr-add-user" title="${t("drawer.addPerson")}" aria-label="${t("drawer.addPerson")}">+</button>
       </div>
 
-      <label for="dr-due">Fecha límite</label>
+      <label for="dr-due">${t("drawer.dueDate")}</label>
       <div class="due-input-wrap">
         <input id="dr-due" type="date" value="${esc(task.due_date || "")}" style="flex:1" />
         ${dueInfo ? `<span class="due-pill ${dueInfo.tone}">${esc(dueInfo.text)}</span>` : ""}
       </div>
     </div>
-    <textarea id="dr-desc" rows="3" style="width:100%" placeholder="Descripción…">${esc(task.description)}</textarea>
+    <textarea id="dr-desc" rows="3" style="width:100%" placeholder="${t("drawer.descPlaceholder")}" aria-label="${t("drawer.descAria")}">${esc(task.description)}</textarea>
 
     <div class="sec sec-row">
-      <span class="sec-title">Tiempo <span class="m">${fmtMinutes(task.total_minutes)}</span></span>
+      <span class="sec-title">${t("drawer.time")} <span class="m">${fmtMinutes(task.total_minutes)}</span></span>
       <button type="button" id="dr-timer-btn" class="timer-btn ${isTimerRunning ? "timer-stop" : ""}">
         ${
           isTimerRunning
-            ? `${icons.clock}<span data-timer-elapsed>${fmtElapsed(store.activeTimer.started_at)}</span>${icons.stopSm}<span>Parar</span>`
-            : `${icons.clock}${icons.playSm}<span>Iniciar timer</span>`
+            ? `${icons.clock}<span data-timer-elapsed>${fmtElapsed(store.activeTimer.started_at)}</span>${icons.stopSm}<span>${t("drawer.stop")}</span>`
+            : `${icons.clock}${icons.playSm}<span>${t("tasks.startTimer")}</span>`
         }
       </button>
     </div>
     <div class="time-entry-bar">
-      <label class="unit-input" title="Horas">
-        <input id="dr-time-hours" type="number" min="0" max="999" placeholder="0" />
+      <label class="unit-input" title="${t("drawer.hours")}">
+        <input id="dr-time-hours" type="number" min="0" max="999" placeholder="0" aria-label="${t("drawer.hours")}" />
         <span>h</span>
       </label>
-      <label class="unit-input" title="Minutos">
-        <input id="dr-time-min" type="number" min="0" max="59" placeholder="0" />
+      <label class="unit-input" title="${t("drawer.minutes")}">
+        <input id="dr-time-min" type="number" min="0" max="59" placeholder="0" aria-label="${t("drawer.minutes")}" />
         <span>m</span>
       </label>
-      <input id="dr-time-note" class="time-note-input" placeholder="Nota opcional…" />
-      <button type="button" id="dr-time-add" class="pri">Añadir</button>
+      <input id="dr-time-note" class="time-note-input" placeholder="${t("drawer.notePlaceholder")}" aria-label="${t("drawer.noteAria")}" />
+      <button type="button" id="dr-time-add" class="pri">${t("common.add")}</button>
     </div>
     <div id="dr-time-history-wrap"></div>
 
     <div class="sec sec-row">
-      <span>Archivos adjuntos</span>
-      <button type="button" id="dr-add-file">+ Añadir archivo</button>
+      <span>${t("drawer.attachments")}</span>
+      <button type="button" id="dr-add-file">${t("drawer.addFile")}</button>
     </div>
     <div id="dr-att-error" class="m late" style="margin-top:6px;white-space:normal" hidden></div>
-    <div id="dr-attachments" class="att-list"><p class="m">Cargando…</p></div>
+    <div id="dr-attachments" class="att-list"><p class="m">${t("common.loading")}</p></div>
 
-    <div class="sec">Comentarios</div>
-    <div id="dr-comments" class="comment-list"><p class="m">Cargando…</p></div>
+    <div class="sec">${t("drawer.comments")}</div>
+    <div id="dr-comments" class="comment-list"><p class="m">${t("common.loading")}</p></div>
     <div class="comment-composer">
-      <textarea id="dr-comment-input" rows="2" placeholder="Escribe un comentario…"></textarea>
+      <textarea id="dr-comment-input" rows="2" placeholder="${t("drawer.commentPlaceholder")}" aria-label="${t("drawer.commentPlaceholder")}"></textarea>
       <div class="composer-bar">
-        <span class="m">Ctrl+Enter para enviar</span>
-        <button type="button" id="dr-comment-send" class="pri">Comentar</button>
+        <span class="m">${t("drawer.commentHint")}</span>
+        <button type="button" id="dr-comment-send" class="pri">${t("drawer.commentSend")}</button>
       </div>
     </div>
   `;
@@ -472,23 +503,64 @@ export function renderTaskDrawer() {
     if (e.target.value !== task.description) patchTask(task.id, "description", e.target.value);
   });
 
-  drawer.querySelector("#dr-add-user").addEventListener("click", async () => {
-    const name = window.prompt("Nombre de la persona");
-    if (!name || !name.trim()) return;
-    const newId = await addUser(name);
-    await patchTask(task.id, "assignee_id", newId);
+  drawer.querySelector("#dr-add-user").addEventListener("click", () => {
+    openQuickUserModal({
+      onSave: async (name) => {
+        const newId = await addUser(name);
+        await patchTask(task.id, "assignee_id", newId);
+      },
+    });
   });
 
+  const reloadTime = async () => {
+    const entries = await listTimeEntries(task.id);
+    if (token !== renderToken) return;
+    drawerCache.timeEntries = entries;
+    drawerCache.totalMinutes = task.total_minutes;
+    renderTimeSection(drawer, entries);
+  };
+
+  const reloadAttachments = async () => {
+    const attachments = await listAttachments(task.id);
+    if (token !== renderToken) return;
+    drawerCache.attachments = attachments;
+    renderAttachmentsSection(drawer, attachments, reloadAttachments, token);
+  };
+
+  const reloadComments = async () => {
+    const comments = await listComments(task.id);
+    if (token !== renderToken) return;
+    drawerCache.comments = comments;
+    renderCommentsSection(drawer, comments, reloadComments);
+  };
+
   const loadDetails = async () => {
+    const hasWarmCache =
+      isSameTask && drawerCache.timeEntries && drawerCache.attachments && drawerCache.comments;
+
+    if (hasWarmCache) {
+      renderTimeSection(drawer, drawerCache.timeEntries);
+      renderAttachmentsSection(drawer, drawerCache.attachments, reloadAttachments, token);
+      renderCommentsSection(drawer, drawerCache.comments, reloadComments);
+      if (drawerCache.totalMinutes !== task.total_minutes) {
+        await reloadTime();
+      }
+      return;
+    }
+
     const [timeEntries, attachments, comments] = await Promise.all([
       listTimeEntries(task.id),
       listAttachments(task.id),
       listComments(task.id),
     ]);
     if (token !== renderToken) return;
+    drawerCache.timeEntries = timeEntries;
+    drawerCache.totalMinutes = task.total_minutes;
+    drawerCache.attachments = attachments;
+    drawerCache.comments = comments;
     renderTimeSection(drawer, timeEntries);
-    renderAttachmentsSection(drawer, attachments, loadDetails, token);
-    renderCommentsSection(drawer, comments, loadDetails);
+    renderAttachmentsSection(drawer, attachments, reloadAttachments, token);
+    renderCommentsSection(drawer, comments, reloadComments);
   };
 
   const hoursInput = drawer.querySelector("#dr-time-hours");
@@ -503,6 +575,7 @@ export function renderTaskDrawer() {
     hoursInput.value = "";
     minInput.value = "";
     noteInput.value = "";
+    drawerCache.totalMinutes = null;
     await logTime(task.id, total, note);
   };
   drawer.querySelector("#dr-time-add").addEventListener("click", submitTime);
@@ -513,6 +586,7 @@ export function renderTaskDrawer() {
   });
 
   drawer.querySelector("#dr-timer-btn").addEventListener("click", async () => {
+    drawerCache.totalMinutes = null;
     await toggleTimer(task.id, noteInput.value);
   });
 
@@ -520,9 +594,9 @@ export function renderTaskDrawer() {
     const errEl = drawer.querySelector("#dr-att-error");
     errEl.hidden = true;
     try {
-      await attachFiles(task.id, loadDetails);
+      await attachFiles(task.id, reloadAttachments);
     } catch (err) {
-      errEl.textContent = `No se pudo adjuntar: ${String(err)}`;
+      errEl.textContent = t("drawer.attachError", { err: String(err) });
       errEl.hidden = false;
     }
   });
@@ -533,7 +607,7 @@ export function renderTaskDrawer() {
     if (!body) return;
     commentInput.value = "";
     await addComment(task.id, body, 1);
-    await loadDetails();
+    await reloadComments();
     commentInput.focus();
   };
 
