@@ -70,14 +70,15 @@ function renderRow(task, { showProject = false, virtual = false } = {}) {
   `;
 }
 
+const STATUS_DISPLAY_ORDER = [2, 1, 3]; // En curso -> Pendiente -> Hecha
+
 function renderGroups(tasks, { showProject = false, emptyText = t("tasks.emptyProject") } = {}) {
   const statuses = getStatuses();
-  const html = statuses
-    .map((label, idx) => {
-      const status = idx + 1;
-      const items = tasks.filter((tItem) => tItem.status === status);
-      if (items.length === 0) return "";
-      return `
+  const html = STATUS_DISPLAY_ORDER.map((status) => {
+    const label = statuses[status - 1];
+    const items = tasks.filter((tItem) => tItem.status === status);
+    if (items.length === 0) return "";
+    return `
       <div class="grp">
         <p class="gh"><span class="sd s${status}"></span>${esc(label)} (${items.length})</p>
         <div class="grp-list">
@@ -85,8 +86,7 @@ function renderGroups(tasks, { showProject = false, emptyText = t("tasks.emptyPr
         </div>
       </div>
     `;
-    })
-    .join("");
+  }).join("");
 
   return html || `<p class="m">${esc(emptyText)}</p>`;
 }
@@ -132,8 +132,8 @@ function renderTasksInto(scrollContainer, host, tasks, { showProject = false, em
   host.onkeydown = handleTaskKeyDown;
   const statuses = getStatuses();
   const flatItems = [];
-  statuses.forEach((label, idx) => {
-    const status = idx + 1;
+  STATUS_DISPLAY_ORDER.forEach((status) => {
+    const label = statuses[status - 1];
     const group = tasks.filter((tItem) => tItem.status === status);
     if (group.length === 0) return;
     flatItems.push({ type: "header", status, label, count: group.length, height: 38 });

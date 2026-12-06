@@ -46,8 +46,8 @@
 
 ### Option 1: Windows Installer (recommended)
 Download and run the latest installer from the [Releases](https://github.com/Carlso16/taskflow/releases) page (or build it locally):
-- `Taskflow_0.2.1_x64-setup.exe` (~2.1 MB, NSIS installer)
-- `Taskflow_0.2.1_x64_en-US.msi` (~2.9 MB, MSI installer)
+- `Taskflow_0.2.2_x64-setup.exe` (~2.1 MB, NSIS installer)
+- `Taskflow_0.2.2_x64_en-US.msi` (~2.9 MB, MSI installer)
 
 > **Requirement:** Windows 10/11 with Microsoft Edge WebView2 Runtime (preinstalled on Windows 11 and updated Windows 10 systems).
 

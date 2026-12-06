@@ -122,10 +122,11 @@ function renderBars(rows, { emptyText, defaultColor = "var(--ac)" } = {}) {
 }
 
 function renderStatusBreakdown(byStatus) {
+  const order = [2, 1, 3]; // En curso -> Pendiente -> Hecha
   const map = new Map(byStatus.map((r) => [Number(r.status), Number(r.count)]));
-  const counts = [1, 2, 3].map((s) => map.get(s) || 0);
+  const counts = order.map((s) => map.get(s) || 0);
   const total = counts.reduce((a, b) => a + b, 0);
-  const colors = ["var(--warn)", "var(--ac)", "var(--ok)"];
+  const colorByStatus = { 1: "var(--warn)", 2: "var(--ac)", 3: "var(--ok)" };
   const statuses = getStatuses();
 
   if (total === 0) {
@@ -134,19 +135,23 @@ function renderStatusBreakdown(byStatus) {
 
   return `
     <div class="seg-bar" aria-label="${t("analytics.statusBarAria")}">
-      ${counts
-        .map((c, i) => (c > 0 ? `<div style="width:${(c / total) * 100}%;background:${colors[i]}"></div>` : ""))
+      ${order
+        .map((status, i) => {
+          const c = counts[i];
+          return c > 0 ? `<div style="width:${(c / total) * 100}%;background:${colorByStatus[status]}"></div>` : "";
+        })
         .join("")}
     </div>
-    ${statuses
-      .map((label, i) => {
+    ${order
+      .map((status, i) => {
+        const label = statuses[status - 1];
         const c = counts[i];
         const pct = Math.round((c / total) * 100);
         return `
         <div class="bar-row">
-          <span class="bar-label"><span class="sd s${i + 1}"></span><span>${esc(label)}</span></span>
+          <span class="bar-label"><span class="sd s${status}"></span><span>${esc(label)}</span></span>
           <div class="bar-track">
-            <div class="bar-fill" style="width:${pct}%;background:${colors[i]}"></div>
+            <div class="bar-fill" style="width:${pct}%;background:${colorByStatus[status]}"></div>
           </div>
           <span class="bar-val">${c}</span>
         </div>
