@@ -8,14 +8,17 @@
 
 </div>
 
-**Taskflow** is an open-source, 100% offline desktop app for organizing and tracking time on your projects and duties — built with a strong focus on speed, clarity, and staying lightweight (**< 80 MB RAM** idle, **~2 MB** Windows installer, zero telemetry, zero remote dependencies).
+**Taskflow** is an open-source, 100% offline desktop app for organizing and tracking time on your projects and duties — built with a strong focus on speed, clarity, and staying lightweight (**< 80 MB RAM** idle, **~2.1 MB** Windows installer, zero telemetry, zero remote dependencies).
 
 ---
 
 ## Screenshots
 
-### Workspace & Task Drawer
-![Taskflow Workspace and Task Drawer](docs/screenshots/workspace.png)
+### Workspace, Task Sorting & Interactive Checklists
+![Taskflow Workspace, Task Sorting and Checklists](docs/screenshots/workspace.png)
+
+### Custom Color Picker for Folders & Projects
+![Taskflow Custom Color Picker](docs/screenshots/color-picker.png)
 
 ### Time & Progress Analytics
 ![Taskflow Analytics](docs/screenshots/analytics.png)
@@ -24,14 +27,18 @@
 
 ## Features
 
-- **Folders & Projects:** Create, rename, color-code, and group projects inside collapsible folders with smooth drag-and-drop.
-- **Fast Task Management:** Tasks grouped by status (`Pending`, `In Progress`, `Done`) with one-click status cycling, 6 visual priority levels (`None` to `Urgent`), assignees, and dynamic due-date countdown pills.
-- **Persistent Timer & Time Tracking:** Start or stop the timer directly from any task row or the detail drawer (only 1 active timer at a time, persisted in SQLite across restarts with zero DB polling), plus manual hours & minutes logging with collapsible history.
+- **Folders, Projects & Drag-and-Drop Reordering:** Create, rename, color-code, and organize projects inside collapsible folders. Drag both **folders and projects** freely in the sidebar to reorder them or move projects across folders (persisted in SQLite), with independent sidebar scrolling and duplicate-name protection within each folder/root scope.
+- **20 Presets + Full Custom Color Picker:** Style every project and folder with 20 curated color presets or open the built-in **HSV / RGB / HEX color picker** with live preview.
+- **Fast Task Management & Sorting:** Tasks grouped by status (`Pending`, `In Progress`, `Done`) with one-click status cycling, 6 visual priority levels (`None` to `Urgent`), assignees, dynamic due-date countdown pills, and persistent **sorting by Priority (default), Time remaining, or Time spent** in ascending or descending order.
+- **Descriptions & Visual Checklists:** Combine free-form task notes with native **interactive checklists** directly inside the task drawer — check off items, edit text inline, track progress with a live completion bar, and see `done/total` progress badges directly in the task list.
+- **Persistent Timer & Time Tracking:** Start or stop the timer from any task row or the detail drawer (only 1 active timer at a time, persisted in SQLite across restarts with zero DB polling), plus manual hours & minutes logging with collapsible history.
 - **Attachments with Built-in Preview:** Attach local files (stored safely in `appDataDir/files/<task_id>/`), preview **images**, **PDFs**, **TXT**, and **Markdown** files inside the app, save copies anywhere, or open with your default system app.
 - **Comments & People:** Clean comment threads per task and simple person management (`"Yo"` as the protected primary user, preserving history via `ON DELETE SET NULL`).
-- **My Tasks & SQL Analytics:** Cross-project *My Tasks* view and an *Analytics* dashboard powered by SQLite `GROUP BY` queries with a color-coded folder/project tree selector and date-range presets.
+- **My Tasks & SQL Analytics:** Cross-project *My Tasks* view and a full-width *Analytics* dashboard powered by SQLite `GROUP BY` queries with a color-coded folder/project tree selector and date-range presets.
+- **Bilingual UI (ES / EN) & Light/Dark Theme:** Switch instantly between **Spanish** and **English** or toggle **light / dark** mode from the pinned sidebar footer.
+- **Keyboard Shortcuts & Native Desktop Feel:** Delete tasks, folders, or projects with `Delete` / `Backspace` (always with confirmation), dismiss panels safely with `Esc`, clean full-width layout with flicker-free maximized startup, and no browser right-click menus or form autofill popups.
 - **Consistent ZIP Backup & Restore:** Export a single portable `.zip` containing a consistent SQLite snapshot (`VACUUM INTO`) plus all attachments, and restore it safely at any time.
-- **Built for Performance:** Tauri 2 (Rust + native WebView2), vanilla ES modules (no heavy frontend framework), strict offline CSP, automatic light/dark theme, and automatic list virtualization above 200 tasks.
+- **Built for Performance:** Tauri 2 (Rust + native WebView2), vanilla ES modules (no heavy frontend framework), strict offline CSP, and automatic list virtualization above 200 tasks.
 
 ---
 
@@ -39,8 +46,8 @@
 
 ### Option 1: Windows Installer (recommended)
 Download and run the latest installer from the [Releases](https://github.com/Carlso16/taskflow/releases) page (or build it locally):
-- `Taskflow_0.1.1_x64-setup.exe` (~2.1 MB, NSIS installer)
-- `Taskflow_0.1.1_x64_en-US.msi` (~2.9 MB, MSI installer)
+- `Taskflow_0.2.1_x64-setup.exe` (~2.1 MB, NSIS installer)
+- `Taskflow_0.2.1_x64_en-US.msi` (~2.9 MB, MSI installer)
 
 > **Requirement:** Windows 10/11 with Microsoft Edge WebView2 Runtime (preinstalled on Windows 11 and updated Windows 10 systems).
 
@@ -72,11 +79,11 @@ Compiled installers are generated in:
 
 ## How to Use
 
-1. **Organize your workspace:** Click **`+`** next to *Proyectos* to create a project or folder, choose a color, and drag projects into or out of folders freely.
-2. **Capture and prioritize tasks:** Type a task title in the top bar and press `Enter`. Click the circle on the left to cycle its status, click the clock icon to start/stop its timer immediately, or click the row to open the side drawer.
-3. **Track details, files, and time:** Inside the task drawer, set priority, assignee, due date, and description; log hours/minutes manually or toggle the persistent timer; attach files (with instant preview for images, PDF, `.txt`, and `.md`); and leave comments (`Ctrl+Enter` to send).
-4. **Review progress:** Open **Mis tareas** to focus on everything assigned to you across projects, or **Análisis** to inspect hours by project, person, status, and top tasks filtered by folder/project tree and date range.
-5. **Back up your data:** Click **Backup** at the bottom of the sidebar to export a full `.zip` snapshot (`taskflow.db` + `files/`) or restore one at any time.
+1. **Organize your workspace:** Click the folder or **`+`** icon next to *Projects* to create folders and projects, pick a preset or custom HSV/RGB/HEX color, and drag folders or projects in the sidebar to reorder and group them.
+2. **Capture, sort, and prioritize tasks:** Type a task title in the top bar and press `Enter`. Sort tasks by **Priority**, **Time remaining**, or **Time spent**, click the left circle to cycle status, click the clock icon to start/stop the timer, or press `Delete` / `Backspace` to remove the selected task, folder, or project (with confirmation).
+3. **Track checklists, details, files, and time:** Inside the task drawer, edit description notes and add visual checklist items you can check off or edit inline; log hours/minutes manually or toggle the persistent timer; attach files (with instant preview for images, PDF, `.txt`, and `.md`); and leave comments (`Ctrl+Enter` to send).
+4. **Review progress:** Open **My tasks** to focus on everything assigned to you across projects, or **Analytics** to inspect hours by project, person, status, and top tasks filtered by folder/project tree and date range.
+5. **Customize & back up:** Use the bottom sidebar bar to manage **People**, export/restore a full `.zip` **Backup** (`taskflow.db` + `files/`), switch language (**ES / EN**), or toggle **Theme**.
 
 ---
 
