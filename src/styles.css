@@ -625,10 +625,6 @@ main {
   min-width: 0;
 }
 
-main > * {
-  max-width: 920px;
-}
-
 .page-head {
   display: flex;
   align-items: center;
