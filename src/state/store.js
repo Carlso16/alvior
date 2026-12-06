@@ -27,7 +27,26 @@ import {
 import { today } from "../utils/format.js";
 
 const SORT_STORAGE_KEY = "taskflow-task-sort";
+const COLLAPSED_STATUSES_KEY = "taskflow-collapsed-statuses";
 const VALID_SORT_BY = new Set(["priority", "due", "time"]);
+
+function loadCollapsedStatuses() {
+  try {
+    const raw = localStorage.getItem(COLLAPSED_STATUSES_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return new Set(parsed.map(Number).filter((s) => s === 1 || s === 2 || s === 3));
+      }
+    }
+    if (localStorage.getItem("taskflow-done-collapsed") === "1") {
+      return new Set([3]);
+    }
+  } catch {
+    // Ignorar si storage no esta disponible
+  }
+  return new Set();
+}
 
 function loadSavedSort() {
   try {
@@ -51,6 +70,7 @@ export const store = {
   activeProjectId: null,
   selectedTaskId: null,
   focusedFolderId: null,
+  collapsedStatuses: loadCollapsedStatuses(),
   taskSort: loadSavedSort(), // { by: "priority" | "due" | "time", dir: "asc" | "desc" }
   folders: [],
   collapsedFolders: new Set(),
@@ -141,6 +161,22 @@ export function setTaskSort(by, dir = null) {
 export function toggleTaskSortDir() {
   const nextDir = store.taskSort.dir === "asc" ? "desc" : "asc";
   setTaskSort(store.taskSort.by, nextDir);
+}
+
+export function toggleStatusCollapsed(status) {
+  const s = Number(status);
+  if (s !== 1 && s !== 2 && s !== 3) return;
+  if (store.collapsedStatuses.has(s)) {
+    store.collapsedStatuses.delete(s);
+  } else {
+    store.collapsedStatuses.add(s);
+  }
+  try {
+    localStorage.setItem(COLLAPSED_STATUSES_KEY, JSON.stringify([...store.collapsedStatuses]));
+  } catch {
+    // Ignorar si storage no esta disponible
+  }
+  notify();
 }
 
 export function selectTask(taskId) {

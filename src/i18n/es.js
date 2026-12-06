@@ -81,6 +81,8 @@ export default {
   "tasks.sortAsc": "Menor a mayor (cambiar dirección)",
   "tasks.sortDueAsc": "Más próximo primero (cambiar dirección)",
   "tasks.sortDueDesc": "Más lejano primero (cambiar dirección)",
+  "tasks.hideGroup": "Ocultar {label}",
+  "tasks.showGroup": "Mostrar {label}",
 
   // Task drawer
   "drawer.deleteTask": "Eliminar tarea",

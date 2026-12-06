@@ -29,7 +29,7 @@
 
 - **Folders, Projects & Drag-and-Drop Reordering:** Create, rename, color-code, and organize projects inside collapsible folders. Drag both **folders and projects** freely in the sidebar to reorder them or move projects across folders (persisted in SQLite), with independent sidebar scrolling and duplicate-name protection within each folder/root scope.
 - **20 Presets + Full Custom Color Picker:** Style every project and folder with 20 curated color presets or open the built-in **HSV / RGB / HEX color picker** with live preview.
-- **Fast Task Management & Sorting:** Tasks grouped by status (`Pending`, `In Progress`, `Done`) with one-click status cycling, 6 visual priority levels (`None` to `Urgent`), assignees, dynamic due-date countdown pills, and persistent **sorting by Priority (default), Time remaining, or Time spent** in ascending or descending order.
+- **Fast Task Management & Sorting:** Tasks organized into collapsible status groups (`In Progress`, `Pending`, `Done` — remembering collapsed sections across sessions) with one-click status cycling, 6 visual priority levels (`None` to `Urgent`), assignees, dynamic due-date countdown pills, and persistent **sorting by Priority (default), Time remaining, or Time spent** in ascending or descending order.
 - **Descriptions & Visual Checklists:** Combine free-form task notes with native **interactive checklists** directly inside the task drawer — check off items, edit text inline, track progress with a live completion bar, and see `done/total` progress badges directly in the task list.
 - **Persistent Timer & Time Tracking:** Start or stop the timer from any task row or the detail drawer (only 1 active timer at a time, persisted in SQLite across restarts with zero DB polling), plus manual hours & minutes logging with collapsible history.
 - **Attachments with Built-in Preview:** Attach local files (stored safely in `appDataDir/files/<task_id>/`), preview **images**, **PDFs**, **TXT**, and **Markdown** files inside the app, save copies anywhere, or open with your default system app.
@@ -46,8 +46,8 @@
 
 ### Option 1: Windows Installer (recommended)
 Download and run the latest installer from the [Releases](https://github.com/Carlso16/taskflow/releases) page (or build it locally):
-- `Taskflow_0.2.2_x64-setup.exe` (~2.1 MB, NSIS installer)
-- `Taskflow_0.2.2_x64_en-US.msi` (~2.9 MB, MSI installer)
+- `Taskflow_0.2.3_x64-setup.exe` (~2.1 MB, NSIS installer)
+- `Taskflow_0.2.3_x64_en-US.msi` (~2.9 MB, MSI installer)
 
 > **Requirement:** Windows 10/11 with Microsoft Edge WebView2 Runtime (preinstalled on Windows 11 and updated Windows 10 systems).
 

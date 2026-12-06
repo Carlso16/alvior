@@ -375,6 +375,7 @@ body.is-sb-dragging * {
 
 @media (prefers-reduced-motion: reduce) {
   .folder-chev,
+  .gh-chev,
   .color-opt,
   .cp-toggle-chev {
     transition: none;
@@ -675,6 +676,40 @@ main h1 {
   font-variant-numeric: tabular-nums;
 }
 
+.gh-toggle {
+  border: none;
+  background: transparent;
+  padding: 3px 8px 3px 4px;
+  margin-left: -4px;
+  border-radius: 6px;
+  color: var(--mu);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+}
+
+.gh-toggle:hover {
+  background: var(--hv);
+  color: var(--tx);
+}
+
+.gh-chev {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 120ms ease;
+  transform: rotate(90deg);
+}
+
+.gh-toggle.is-collapsed .gh-chev {
+  transform: rotate(0deg);
+}
+
+.grp.is-collapsed {
+  margin-bottom: 10px;
+}
+
 .grp-list {
   background: var(--sf);
   border: 1px solid var(--bd);
@@ -716,7 +751,13 @@ main h1 {
 
 .row.is-done .t {
   color: var(--mu);
-  text-decoration: line-through;
+}
+
+.row.is-done .t-text {
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-size: 100% 1px;
+  background-position: 0 58%;
 }
 
 .m {
@@ -888,7 +929,9 @@ main h1 {
   border-radius: 50%;
   border: 2px solid var(--mu);
   flex-shrink: 0;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .s1 {
@@ -897,7 +940,14 @@ main h1 {
 
 .s2 {
   border-color: var(--ac);
-  background: linear-gradient(90deg, var(--ac) 50%, transparent 50%);
+}
+
+.s2::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ac);
 }
 
 .s3 {

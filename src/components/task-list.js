@@ -6,6 +6,7 @@ import {
   selectTask,
   setTaskSort,
   store,
+  toggleStatusCollapsed,
   toggleTaskSortDir,
   toggleTimer,
 } from "../state/store.js";
@@ -40,7 +41,7 @@ function renderRow(task, { showProject = false, virtual = false } = {}) {
       <button type="button" class="sd-btn" data-cycle-task="${task.id}" title="${t("tasks.cycleStatus")}" aria-label="${esc(t("tasks.cycleStatusOf", { title: task.title }))}">
         <span class="sd s${task.status}"></span>
       </button>
-      <span class="t">${esc(task.title)}</span>
+      <span class="t"><span class="t-text">${esc(task.title)}</span></span>
       ${
         showProject && task.project_name
           ? `<span class="proj-chip"><i class="dot" style="background:${esc(task.project_color)}"></i><span>${esc(task.project_name)}</span></span>`
@@ -72,18 +73,36 @@ function renderRow(task, { showProject = false, virtual = false } = {}) {
 
 const STATUS_DISPLAY_ORDER = [2, 1, 3]; // En curso -> Pendiente -> Hecha
 
+function renderGroupHeader(status, label, count, { virtual = false } = {}) {
+  const cls = virtual ? "vrow-header" : "gh";
+  const collapsed = store.collapsedStatuses.has(status);
+  const tip = collapsed ? t("tasks.showGroup", { label }) : t("tasks.hideGroup", { label });
+  return `
+    <button type="button" class="${cls} gh-toggle ${collapsed ? "is-collapsed" : ""}" data-toggle-status="${status}" aria-expanded="${!collapsed}" title="${esc(tip)}">
+      <span class="gh-chev" aria-hidden="true">${icons.chevron}</span>
+      <span class="sd s${status}"></span>
+      <span>${esc(label)} (${count})</span>
+    </button>
+  `;
+}
+
 function renderGroups(tasks, { showProject = false, emptyText = t("tasks.emptyProject") } = {}) {
   const statuses = getStatuses();
   const html = STATUS_DISPLAY_ORDER.map((status) => {
     const label = statuses[status - 1];
     const items = tasks.filter((tItem) => tItem.status === status);
     if (items.length === 0) return "";
+    const isCollapsed = store.collapsedStatuses.has(status);
     return `
-      <div class="grp">
-        <p class="gh"><span class="sd s${status}"></span>${esc(label)} (${items.length})</p>
-        <div class="grp-list">
-          ${items.map((tItem) => renderRow(tItem, { showProject })).join("")}
-        </div>
+      <div class="grp ${isCollapsed ? "is-collapsed" : ""}">
+        ${renderGroupHeader(status, label, items.length)}
+        ${
+          isCollapsed
+            ? ""
+            : `<div class="grp-list">
+                ${items.map((tItem) => renderRow(tItem, { showProject })).join("")}
+              </div>`
+        }
       </div>
     `;
   }).join("");
@@ -92,6 +111,12 @@ function renderGroups(tasks, { showProject = false, emptyText = t("tasks.emptyPr
 }
 
 function handleTaskClick(e) {
+  const toggleStatusEl = e.target.closest("[data-toggle-status]");
+  if (toggleStatusEl) {
+    e.stopPropagation();
+    toggleStatusCollapsed(Number(toggleStatusEl.dataset.toggleStatus));
+    return;
+  }
   const cycleEl = e.target.closest("[data-cycle-task]");
   if (cycleEl) {
     e.stopPropagation();
@@ -137,6 +162,7 @@ function renderTasksInto(scrollContainer, host, tasks, { showProject = false, em
     const group = tasks.filter((tItem) => tItem.status === status);
     if (group.length === 0) return;
     flatItems.push({ type: "header", status, label, count: group.length, height: 38 });
+    if (store.collapsedStatuses.has(status)) return;
     for (const task of group) {
       flatItems.push({ type: "task", task, height: 42 });
     }
@@ -148,7 +174,7 @@ function renderTasksInto(scrollContainer, host, tasks, { showProject = false, em
     items: flatItems,
     renderItem: (item) =>
       item.type === "header"
-        ? `<div class="vrow-header"><span class="sd s${item.status}"></span>${esc(item.label)} (${item.count})</div>`
+        ? renderGroupHeader(item.status, item.label, item.count, { virtual: true })
         : renderRow(item.task, { showProject, virtual: true }),
     onClick: handleTaskClick,
   });

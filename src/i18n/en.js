@@ -81,6 +81,8 @@ export default {
   "tasks.sortAsc": "Lowest first (toggle direction)",
   "tasks.sortDueAsc": "Soonest first (toggle direction)",
   "tasks.sortDueDesc": "Farthest first (toggle direction)",
+  "tasks.hideGroup": "Hide {label}",
+  "tasks.showGroup": "Show {label}",
 
   // Task drawer
   "drawer.deleteTask": "Delete task",

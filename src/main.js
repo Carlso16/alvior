@@ -140,6 +140,7 @@ const DRAWER_KEEP_OPEN_SELECTOR = [
   "#dr",
   "#modal-root",
   "[data-task-id]",
+  "[data-toggle-status]",
   ".sort-bar",
   ".add",
   ".timer-pill",
