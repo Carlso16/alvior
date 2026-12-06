@@ -1,4 +1,5 @@
 import "./styles.css";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { renderAnalyticsView } from "./components/analytics.js";
 import { renderSidebar } from "./components/sidebar.js";
 import { renderTaskDrawer } from "./components/task-drawer.js";
@@ -83,10 +84,20 @@ document.addEventListener("keydown", (e) => {
   selectTask(null);
 });
 
-initStore().catch((err) => {
-  console.error("Error inicializando Taskflow:", err);
-  document.getElementById("mn").innerHTML = `
-    <h1>${t("common.startError")}</h1>
-    <p class="m">${String(err)}</p>
-  `;
-});
+function revealMainWindow() {
+  requestAnimationFrame(() => {
+    const win = getCurrentWindow();
+    win.show().then(() => win.setFocus()).catch(() => {});
+  });
+}
+
+initStore()
+  .then(revealMainWindow)
+  .catch((err) => {
+    console.error("Error inicializando Taskflow:", err);
+    document.getElementById("mn").innerHTML = `
+      <h1>${t("common.startError")}</h1>
+      <p class="m">${String(err)}</p>
+    `;
+    revealMainWindow();
+  });

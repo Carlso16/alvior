@@ -1,6 +1,6 @@
 [package]
 name = "taskflow"
-version = "0.1.0"
+version = "0.1.1"
 description = "Taskflow - Gestor de proyectos y tareas offline"
 authors = ["Carlos"]
 edition = "2021"
