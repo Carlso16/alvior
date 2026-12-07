@@ -17,7 +17,7 @@ import {
   subscribe,
 } from "./state/store.js";
 import { fmtElapsed } from "./utils/format.js";
-import { initTheme } from "./utils/theme.js";
+import { initTheme, syncThemeIcon } from "./utils/theme.js";
 
 let timerTickId = null;
 
@@ -283,7 +283,13 @@ document.addEventListener("keydown", (e) => {
 function revealMainWindow() {
   requestAnimationFrame(() => {
     const win = getCurrentWindow();
-    win.show().then(() => win.setFocus()).catch(() => {});
+    win
+      .show()
+      .then(() => {
+        syncThemeIcon(true);
+        return win.setFocus();
+      })
+      .catch(() => {});
   });
 }
 

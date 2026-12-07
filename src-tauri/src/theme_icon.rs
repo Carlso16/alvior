@@ -15,6 +15,9 @@ const ICON_LIGHT_ICO: &[u8] = include_bytes!("../icons/icon-light.ico");
 #[cfg(target_os = "windows")]
 static ACTIVE_HICONS: std::sync::Mutex<(isize, isize)> = std::sync::Mutex::new((0, 0));
 
+#[cfg(target_os = "windows")]
+static SHORTCUT_SYNC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[tauri::command]
 pub fn set_window_theme_icon(app: AppHandle, window: Window, theme: String) -> Result<(), String> {
     let is_light = theme == "light";
@@ -37,10 +40,17 @@ pub fn set_window_theme_icon(app: AppHandle, window: Window, theme: String) -> R
             ensure_theme_ico(&app_data_dir, is_light).map_err(|e| e.to_string())?;
         let ico_path_str = ico_path.to_string_lossy().to_string();
 
-        // Actualiza tanto ICON_BIG (barra de tareas y Alt+Tab) como ICON_SMALL (barra de titulo).
-        // Nota: tauri::Window::set_icon en Windows solo llama a set_window_icon (ICON_SMALL).
+        // Actualiza los iconos de ventana y clase en el hilo principal de UI:
+        // - GCLP_HICON / GCLP_HICONSM (clase de ventana)
+        // - WM_SETICON ICON_BIG / ICON_SMALL / ICON_SMALL2 (barra de tareas, Alt+Tab, titulo)
+        // - PKEY_AppUserModel_RelaunchIconResource en IPropertyStore de la ventana (Windows 11)
         if let Ok(raw_hwnd) = window.hwnd() {
-            apply_win32_window_icons(raw_hwnd.0 as isize, &ico_path_str)?;
+            let hwnd_raw = raw_hwnd.0 as isize;
+            let ico_for_ui = ico_path_str.clone();
+            let _ = window.run_on_main_thread(move || {
+                let _ = apply_win32_window_icons(hwnd_raw, &ico_for_ui);
+                let _ = apply_window_relaunch_icon(hwnd_raw, &ico_for_ui);
+            });
         }
 
         std::thread::spawn(move || {
@@ -55,19 +65,34 @@ pub fn set_window_theme_icon(app: AppHandle, window: Window, theme: String) -> R
 fn apply_win32_window_icons(hwnd_raw: isize, ico_path_str: &str) -> Result<(), String> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows::Win32::Graphics::Gdi::{RedrawWindow, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW};
+    use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
     use windows::Win32::UI::WindowsAndMessaging::{
-        DestroyIcon, GetSystemMetrics, LoadImageW, SendMessageW, HICON, ICON_BIG, ICON_SMALL,
-        IMAGE_ICON, LR_LOADFROMFILE, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, WM_SETICON,
+        DestroyIcon, GetSystemMetrics, LoadImageW, SendMessageW, SetClassLongPtrW, GCLP_HICON,
+        GCLP_HICONSM, HICON, ICON_BIG, ICON_SMALL, ICON_SMALL2, IMAGE_ICON, LR_LOADFROMFILE,
+        SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, WM_SETICON,
     };
 
     let ico_wide = to_wide_null(ico_path_str);
     let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
 
     unsafe {
-        let cx_big = GetSystemMetrics(SM_CXICON).max(32);
-        let cy_big = GetSystemMetrics(SM_CYICON).max(32);
-        let cx_sm = GetSystemMetrics(SM_CXSMICON).max(16);
-        let cy_sm = GetSystemMetrics(SM_CYSMICON).max(16);
+        let dpi = GetDpiForWindow(hwnd);
+        let (cx_big, cy_big, cx_sm, cy_sm) = if dpi > 0 {
+            (
+                GetSystemMetricsForDpi(SM_CXICON, dpi).max(32),
+                GetSystemMetricsForDpi(SM_CYICON, dpi).max(32),
+                GetSystemMetricsForDpi(SM_CXSMICON, dpi).max(16),
+                GetSystemMetricsForDpi(SM_CYSMICON, dpi).max(16),
+            )
+        } else {
+            (
+                GetSystemMetrics(SM_CXICON).max(32),
+                GetSystemMetrics(SM_CYICON).max(32),
+                GetSystemMetrics(SM_CXSMICON).max(16),
+                GetSystemMetrics(SM_CYSMICON).max(16),
+            )
+        };
 
         let big_handle = LoadImageW(
             None,
@@ -95,6 +120,9 @@ fn apply_win32_window_icons(hwnd_raw: isize, ico_path_str: &str) -> Result<(), S
         let new_big = big_handle.0 as isize;
         let new_sm = sm_handle.0 as isize;
 
+        SetClassLongPtrW(hwnd, GCLP_HICON, new_big);
+        SetClassLongPtrW(hwnd, GCLP_HICONSM, new_sm);
+
         SendMessageW(
             hwnd,
             WM_SETICON,
@@ -107,6 +135,19 @@ fn apply_win32_window_icons(hwnd_raw: isize, ico_path_str: &str) -> Result<(), S
             Some(WPARAM(ICON_SMALL as usize)),
             Some(LPARAM(new_sm)),
         );
+        SendMessageW(
+            hwnd,
+            WM_SETICON,
+            Some(WPARAM(ICON_SMALL2 as usize)),
+            Some(LPARAM(new_sm)),
+        );
+
+        let _ = RedrawWindow(
+            Some(hwnd),
+            None,
+            None,
+            RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW,
+        );
 
         if let Ok(mut prev) = ACTIVE_HICONS.lock() {
             let (old_big, old_sm) = *prev;
@@ -118,6 +159,34 @@ fn apply_win32_window_icons(hwnd_raw: isize, ico_path_str: &str) -> Result<(), S
                 let _ = DestroyIcon(HICON(old_sm as *mut core::ffi::c_void));
             }
         }
+    }
+
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn apply_window_relaunch_icon(hwnd_raw: isize, ico_path_str: &str) -> windows::core::Result<()> {
+    use windows::core::GUID;
+    use windows::Win32::Foundation::{HWND, PROPERTYKEY};
+    use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        IPropertyStore, SHGetPropertyStoreForWindow,
+    };
+
+    // PKEY_AppUserModel_RelaunchIconResource = {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, 4
+    const PKEY_RELAUNCH_ICON_RESOURCE: PROPERTYKEY = PROPERTYKEY {
+        fmtid: GUID::from_u128(0x9F4C2855_9F79_4B39_A8D0_E1D42DE1D5F3),
+        pid: 4,
+    };
+
+    let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+    let icon_res = format!("{},0", ico_path_str);
+
+    unsafe {
+        let store: IPropertyStore = SHGetPropertyStoreForWindow(hwnd)?;
+        let pv = PROPVARIANT::from(icon_res.as_str());
+        store.SetValue(&PKEY_RELAUNCH_ICON_RESOURCE, &pv)?;
+        store.Commit()?;
     }
 
     Ok(())
@@ -155,6 +224,51 @@ fn known_folder_path(folder_id: &windows::core::GUID) -> Option<PathBuf> {
         let path_str = raw.to_string().ok();
         CoTaskMemFree(Some(raw.0 as *const _));
         path_str.map(PathBuf::from)
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn is_taskflow_lnk(lnk_path: &PathBuf) -> bool {
+    use windows::core::{Interface, PCWSTR};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ,
+    };
+    use windows::Win32::UI::Shell::{IShellLinkW, ShellLink, SLGP_RAWPATH};
+
+    if lnk_path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| n.eq_ignore_ascii_case("Taskflow.lnk"))
+        .unwrap_or(false)
+    {
+        return true;
+    }
+
+    let lnk_wide = to_wide_null(&lnk_path.to_string_lossy());
+    unsafe {
+        let Ok(link) = CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER)
+        else {
+            return false;
+        };
+        let Ok(persist) = link.cast::<IPersistFile>() else {
+            return false;
+        };
+        if persist.Load(PCWSTR(lnk_wide.as_ptr()), STGM_READ).is_err() {
+            return false;
+        }
+        let mut target_buf = [0u16; 520];
+        if link
+            .GetPath(&mut target_buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
+            .is_err()
+        {
+            return false;
+        }
+        let end = target_buf
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(target_buf.len());
+        let target = String::from_utf16_lossy(&target_buf[..end]).to_ascii_lowercase();
+        target.ends_with("\\taskflow.exe") || target == "taskflow.exe"
     }
 }
 
@@ -215,54 +329,98 @@ fn sync_windows_shortcuts(ico_path_str: String, ico_updated: bool) -> Result<(),
         CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
     };
     use windows::Win32::UI::Shell::{
-        SHChangeNotify, FOLDERID_Desktop, FOLDERID_Programs, FOLDERID_PublicDesktop,
-        SHCNE_UPDATEDIR, SHCNF_FLUSHNOWAIT, SHCNF_PATHW,
+        SHChangeNotify, FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_Programs,
+        FOLDERID_PublicDesktop, FOLDERID_RoamingAppData, SHCNE_UPDATEDIR, SHCNF_FLUSHNOWAIT,
+        SHCNF_PATHW,
     };
 
-    let mut candidates: Vec<(PathBuf, bool)> = Vec::new();
+    let _guard = SHORTCUT_SYNC_LOCK.lock().map_err(|e| e.to_string())?;
+
+    let mut candidates: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
     if let Some(desktop) = known_folder_path(&FOLDERID_Desktop) {
-        candidates.push((desktop.join("Taskflow.lnk"), false));
-    }
-    let programs_dir = known_folder_path(&FOLDERID_Programs);
-    if let Some(ref programs) = programs_dir {
-        candidates.push((programs.join("Taskflow.lnk"), true));
-        candidates.push((programs.join("Taskflow").join("Taskflow.lnk"), true));
+        candidates.push((desktop.join("Taskflow.lnk"), None));
     }
     if let Some(pub_desktop) = known_folder_path(&FOLDERID_PublicDesktop) {
-        candidates.push((pub_desktop.join("Taskflow.lnk"), false));
+        candidates.push((pub_desktop.join("Taskflow.lnk"), None));
     }
 
-    let existing: Vec<(PathBuf, bool)> = candidates
-        .into_iter()
-        .filter(|(p, _)| p.is_file())
-        .collect();
-    if existing.is_empty() {
-        return Ok(());
+    let programs_dir = known_folder_path(&FOLDERID_Programs);
+    if let Some(ref programs) = programs_dir {
+        candidates.push((programs.join("Taskflow.lnk"), Some(programs.clone())));
+        candidates.push((
+            programs.join("Taskflow").join("Taskflow.lnk"),
+            Some(programs.clone()),
+        ));
     }
+
+    let common_programs_dir = known_folder_path(&FOLDERID_CommonPrograms);
+    if let Some(ref common_programs) = common_programs_dir {
+        candidates.push((
+            common_programs.join("Taskflow.lnk"),
+            Some(common_programs.clone()),
+        ));
+        candidates.push((
+            common_programs.join("Taskflow").join("Taskflow.lnk"),
+            Some(common_programs.clone()),
+        ));
+    }
+
+    // Accesos directos anclados a la barra de tareas de Windows 10/11
+    let taskbar_pinned_dir = known_folder_path(&FOLDERID_RoamingAppData).map(|roaming| {
+        roaming
+            .join("Microsoft")
+            .join("Internet Explorer")
+            .join("Quick Launch")
+            .join("User Pinned")
+            .join("TaskBar")
+    });
 
     let com_hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let need_uninit = com_hr.is_ok();
 
-    let mut programs_changed = false;
-    for (lnk, is_programs) in existing {
-        if let Ok(changed) = update_lnk_icon(&lnk, &ico_path_str, ico_updated) {
-            if changed && is_programs {
-                programs_changed = true;
+    if let Some(ref tb_dir) = taskbar_pinned_dir {
+        if let Ok(entries) = fs::read_dir(tb_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let is_lnk = p
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.eq_ignore_ascii_case("lnk"))
+                    .unwrap_or(false);
+                if is_lnk && p.is_file() && is_taskflow_lnk(&p) {
+                    candidates.push((p, Some(tb_dir.clone())));
+                }
             }
         }
     }
 
-    if programs_changed {
-        if let Some(programs) = programs_dir {
-            let dir_wide = to_wide_null(&programs.to_string_lossy());
-            unsafe {
-                SHChangeNotify(
-                    SHCNE_UPDATEDIR,
-                    SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
-                    Some(dir_wide.as_ptr() as *const _),
-                    None,
-                );
+    let existing: Vec<(PathBuf, Option<PathBuf>)> = candidates
+        .into_iter()
+        .filter(|(p, _)| p.is_file())
+        .collect();
+
+    let mut dirs_to_notify: Vec<PathBuf> = Vec::new();
+    for (lnk, notify_dir) in existing {
+        if let Ok(changed) = update_lnk_icon(&lnk, &ico_path_str, ico_updated) {
+            if changed {
+                if let Some(dir) = notify_dir {
+                    if !dirs_to_notify.contains(&dir) {
+                        dirs_to_notify.push(dir);
+                    }
+                }
             }
+        }
+    }
+
+    for dir in dirs_to_notify {
+        let dir_wide = to_wide_null(&dir.to_string_lossy());
+        unsafe {
+            SHChangeNotify(
+                SHCNE_UPDATEDIR,
+                SHCNF_PATHW | SHCNF_FLUSHNOWAIT,
+                Some(dir_wide.as_ptr() as *const _),
+                None,
+            );
         }
     }
 
