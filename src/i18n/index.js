@@ -2,7 +2,7 @@ import en from "./en.js";
 import es from "./es.js";
 
 const DICTS = { es, en };
-const STORAGE_KEY = "taskflow-lang";
+const STORAGE_KEY = "alvior-lang";
 const listeners = new Set();
 
 function detectInitialLang() {

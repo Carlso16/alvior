@@ -7,7 +7,7 @@ let dbPromise = null;
 export function getDb() {
   if (!dbPromise) {
     dbPromise = (async () => {
-      const db = await Database.load("sqlite:taskflow.db");
+      const db = await Database.load("sqlite:alvior.db");
       await db.execute("PRAGMA busy_timeout = 5000");
       await db.execute("PRAGMA journal_mode = WAL");
       await db.execute("PRAGMA foreign_keys = ON");

@@ -1,12 +1,14 @@
 [package]
-name = "taskflow"
-version = "0.3.2"
-description = "Taskflow - Gestor de proyectos y tareas offline"
-authors = ["Carlos"]
+name = "alvior"
+version = "1.0.0"
+description = "Alvior - Offline-first minimalist project, task, and time tracker"
+authors = ["CRF"]
+license = "MIT"
+repository = "https://github.com/Carlso16/alvior"
 edition = "2021"
 
 [lib]
-name = "taskflow_lib"
+name = "alvior_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

@@ -69,8 +69,8 @@ fn apply_win32_window_icons(hwnd_raw: isize, ico_path_str: &str) -> Result<(), S
     use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
     use windows::Win32::UI::WindowsAndMessaging::{
         DestroyIcon, GetSystemMetrics, LoadImageW, SendMessageW, SetClassLongPtrW, GCLP_HICON,
-        GCLP_HICONSM, HICON, ICON_BIG, ICON_SMALL, ICON_SMALL2, IMAGE_ICON, LR_LOADFROMFILE,
-        SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, WM_SETICON,
+        GCLP_HICONSM, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_LOADFROMFILE, SM_CXICON,
+        SM_CXSMICON, SM_CYICON, SM_CYSMICON, WM_SETICON,
     };
 
     let ico_wide = to_wide_null(ico_path_str);
@@ -135,12 +135,6 @@ fn apply_win32_window_icons(hwnd_raw: isize, ico_path_str: &str) -> Result<(), S
             Some(WPARAM(ICON_SMALL as usize)),
             Some(LPARAM(new_sm)),
         );
-        SendMessageW(
-            hwnd,
-            WM_SETICON,
-            Some(WPARAM(ICON_SMALL2 as usize)),
-            Some(LPARAM(new_sm)),
-        );
 
         let _ = RedrawWindow(
             Some(hwnd),
@@ -197,9 +191,9 @@ fn ensure_theme_ico(app_data_dir: &PathBuf, is_light: bool) -> std::io::Result<(
     let icons_dir = app_data_dir.join("icons");
     fs::create_dir_all(&icons_dir)?;
     let (filename, bytes) = if is_light {
-        ("taskflow-light.ico", ICON_LIGHT_ICO)
+        ("alvior-light.ico", ICON_LIGHT_ICO)
     } else {
-        ("taskflow-dark.ico", ICON_DARK_ICO)
+        ("alvior-dark.ico", ICON_DARK_ICO)
     };
     let ico_path = icons_dir.join(filename);
     let needs_write = fs::read(&ico_path).ok().as_deref() != Some(bytes);
@@ -228,7 +222,7 @@ fn known_folder_path(folder_id: &windows::core::GUID) -> Option<PathBuf> {
 }
 
 #[cfg(target_os = "windows")]
-fn is_taskflow_lnk(lnk_path: &PathBuf) -> bool {
+fn is_alvior_lnk(lnk_path: &PathBuf) -> bool {
     use windows::core::{Interface, PCWSTR};
     use windows::Win32::System::Com::{
         CoCreateInstance, IPersistFile, CLSCTX_INPROC_SERVER, STGM_READ,
@@ -238,7 +232,7 @@ fn is_taskflow_lnk(lnk_path: &PathBuf) -> bool {
     if lnk_path
         .file_name()
         .and_then(|n| n.to_str())
-        .map(|n| n.eq_ignore_ascii_case("Taskflow.lnk"))
+        .map(|n| n.eq_ignore_ascii_case("Alvior.lnk"))
         .unwrap_or(false)
     {
         return true;
@@ -268,7 +262,7 @@ fn is_taskflow_lnk(lnk_path: &PathBuf) -> bool {
             .position(|&c| c == 0)
             .unwrap_or(target_buf.len());
         let target = String::from_utf16_lossy(&target_buf[..end]).to_ascii_lowercase();
-        target.ends_with("\\taskflow.exe") || target == "taskflow.exe"
+        target.ends_with("\\alvior.exe") || target == "alvior.exe"
     }
 }
 
@@ -338,17 +332,17 @@ fn sync_windows_shortcuts(ico_path_str: String, ico_updated: bool) -> Result<(),
 
     let mut candidates: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
     if let Some(desktop) = known_folder_path(&FOLDERID_Desktop) {
-        candidates.push((desktop.join("Taskflow.lnk"), None));
+        candidates.push((desktop.join("Alvior.lnk"), None));
     }
     if let Some(pub_desktop) = known_folder_path(&FOLDERID_PublicDesktop) {
-        candidates.push((pub_desktop.join("Taskflow.lnk"), None));
+        candidates.push((pub_desktop.join("Alvior.lnk"), None));
     }
 
     let programs_dir = known_folder_path(&FOLDERID_Programs);
     if let Some(ref programs) = programs_dir {
-        candidates.push((programs.join("Taskflow.lnk"), Some(programs.clone())));
+        candidates.push((programs.join("Alvior.lnk"), Some(programs.clone())));
         candidates.push((
-            programs.join("Taskflow").join("Taskflow.lnk"),
+            programs.join("Alvior").join("Alvior.lnk"),
             Some(programs.clone()),
         ));
     }
@@ -356,11 +350,11 @@ fn sync_windows_shortcuts(ico_path_str: String, ico_updated: bool) -> Result<(),
     let common_programs_dir = known_folder_path(&FOLDERID_CommonPrograms);
     if let Some(ref common_programs) = common_programs_dir {
         candidates.push((
-            common_programs.join("Taskflow.lnk"),
+            common_programs.join("Alvior.lnk"),
             Some(common_programs.clone()),
         ));
         candidates.push((
-            common_programs.join("Taskflow").join("Taskflow.lnk"),
+            common_programs.join("Alvior").join("Alvior.lnk"),
             Some(common_programs.clone()),
         ));
     }
@@ -387,7 +381,7 @@ fn sync_windows_shortcuts(ico_path_str: String, ico_updated: bool) -> Result<(),
                     .and_then(|e| e.to_str())
                     .map(|e| e.eq_ignore_ascii_case("lnk"))
                     .unwrap_or(false);
-                if is_lnk && p.is_file() && is_taskflow_lnk(&p) {
+                if is_lnk && p.is_file() && is_alvior_lnk(&p) {
                     candidates.push((p, Some(tb_dir.clone())));
                 }
             }

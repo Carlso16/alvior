@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import logoDarkUrl from "../assets/logo.png";
 import logoLightUrl from "../assets/logo-light.png";
 
-const THEME_STORAGE_KEY = "taskflow-theme";
+const THEME_STORAGE_KEY = "alvior-theme";
 let lastAppliedIconTheme = null;
 
 export function getEffectiveTheme() {

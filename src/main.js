@@ -296,7 +296,7 @@ function revealMainWindow() {
 initStore()
   .then(revealMainWindow)
   .catch((err) => {
-    console.error("Error inicializando Taskflow:", err);
+    console.error("Error inicializando Alvior:", err);
     document.getElementById("mn").innerHTML = `
       <h1>${t("common.startError")}</h1>
       <p class="m">${String(err)}</p>

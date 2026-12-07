@@ -92,7 +92,7 @@ export function renderSidebar() {
   el.innerHTML = `
     <div class="brand">
       <img class="brand-mark" src="${getBrandLogoUrl()}" alt="" width="24" height="24" />
-      <span>Taskflow</span>
+      <span>Alvior</span>
     </div>
     <div class="nav ${store.view === "mine" ? "on" : ""}" data-view="mine" role="button" tabindex="0" ${store.view === "mine" ? 'aria-current="page"' : ""}>
       ${icons.user}<span class="nav-label">${t("nav.mine")}</span>
@@ -135,7 +135,7 @@ export function renderSidebar() {
         <button type="button" id="btn-lang" title="${t("nav.langTitle")}" aria-label="${t("nav.langAria")}"><span class="lang-code">${langCode}</span><span>${t("nav.langName")}</span></button>
         <button type="button" id="btn-theme" title="${t("nav.themeTitle")}" aria-label="${t("nav.themeAria")}">${icons.theme}<span>${t("nav.theme")}</span></button>
       </div>
-      <div class="sb-colophon" title="CRF · Taskflow v${esc(appVersion)}">
+      <div class="sb-colophon" title="CRF · Alvior v${esc(appVersion)}">
         <span class="crf-mark" aria-label="CRF">${icons.crfLogo}</span>
         <span class="sb-version">v${esc(appVersion)}</span>
       </div>
@@ -660,7 +660,7 @@ export function renderSidebar() {
     openBackupModal({
       onExport: async () => {
         const zipPath = await save({
-          defaultPath: `taskflow-backup-${today()}.zip`,
+          defaultPath: `alvior-backup-${today()}.zip`,
           filters: [{ name: "ZIP", extensions: ["zip"] }],
         });
         if (!zipPath) return null;

@@ -221,7 +221,7 @@ export function renderProjectView(container) {
 
   if (!project) {
     container.innerHTML = `
-      <h1>Taskflow</h1>
+      <h1>Alvior</h1>
       <p class="m" style="margin-bottom:14px">${t("tasks.emptyNoProjects")}</p>
       <button id="empty-new-project" class="pri">${t("tasks.newProjectBtn")}</button>
     `;

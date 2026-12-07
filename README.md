@@ -1,37 +1,37 @@
 <div align="center">
 
-# Taskflow
+# Alvior
 
 <p>
-  <img src="src-tauri/icons/128x128@2x.png" alt="Taskflow dark theme logo" width="116" height="116" />
+  <img src="src-tauri/icons/128x128@2x.png" alt="Alvior dark theme logo" width="116" height="116" />
   &nbsp;&nbsp;&nbsp;&nbsp;
-  <img src="src-tauri/icons/app-icon-light.png" alt="Taskflow light theme logo" width="116" height="116" />
+  <img src="src-tauri/icons/app-icon-light.png" alt="Alvior light theme logo" width="116" height="116" />
 </p>
 
 > *"Organize yourself better for the things that truly matter."*
 
 </div>
 
-**Taskflow** is an open-source, 100% offline desktop app for organizing and tracking time on your projects and duties — built with a strong focus on speed, clarity, and staying lightweight (**< 80 MB RAM** idle, **~2.1 MB** Windows installer, zero telemetry, zero remote dependencies).
+**Alvior** is an open-source, 100% offline desktop app for organizing and tracking time on your projects and duties — built with a strong focus on speed, clarity, and staying lightweight (**< 80 MB RAM** idle, **~2.2 MB** Windows installer, zero telemetry, zero remote dependencies).
 
 ---
 
 ## Screenshots
 
 ### Workspace, Task Sorting & Interactive Checklists
-![Taskflow Workspace, Task Sorting and Checklists](docs/screenshots/workspace.png)
+![Alvior Workspace, Task Sorting and Checklists](docs/screenshots/workspace.png)
 
 ### Gantt Timeline
-![Taskflow Gantt Timeline](docs/screenshots/gantt.png)
+![Alvior Gantt Timeline](docs/screenshots/gantt.png)
 
 ### Weekly Time-Log View
-![Taskflow Weekly Time-Log View](docs/screenshots/week.png)
+![Alvior Weekly Time-Log View](docs/screenshots/week.png)
 
 ### Time & Progress Analytics
-![Taskflow Analytics](docs/screenshots/analytics.png)
+![Alvior Analytics](docs/screenshots/analytics.png)
 
 ### Custom Color Picker for Folders & Projects
-![Taskflow Custom Color Picker](docs/screenshots/color-picker.png)
+![Alvior Custom Color Picker](docs/screenshots/color-picker.png)
 
 ---
 
@@ -48,7 +48,7 @@
   - **Overview:** SQLite `GROUP BY` charts for hours by project, hours by person, tasks by status, and top tasks with date-range presets.
   - **Gantt Diagram:** Active tasks split into collapsible *In Progress* and *Pending* timelines (`Start date` → `Due date`, with automatic fallback to creation date), `2 weeks / 1 month / 3 months` zoom, today marker, quick jump pills, and a collapsible *No due date* section to schedule tasks in one click.
   - **Weekly View:** Full-width 7-day Monday–Sunday grid showing daily totals, proportional day bars, and individual time-log cards (keeping multiple sessions of the same task separate with their own descriptions). Edit duration/date/description, delete entries with confirmation, drag cards across days to reschedule them, or click any card to open its task drawer in place.
-- **Bilingual UI (ES / EN), Light/Dark Theme & Adaptive Icons:** Switch instantly between **Spanish** and **English** or toggle **light / dark** mode from the pinned sidebar footer — Taskflow automatically swaps its sidebar, titlebar, Windows taskbar, and desktop shortcut icons to match the active theme without restarting.
+- **Bilingual UI (ES / EN), Light/Dark Theme & Adaptive Icons:** Switch instantly between **Spanish** and **English** or toggle **light / dark** mode from the pinned sidebar footer — Alvior automatically adapts its sidebar, titlebar, window, and shortcut icons to match the active theme without restarting.
 - **Keyboard Shortcuts & Native Desktop Feel:** Delete tasks, folders, or projects with `Delete` / `Backspace` (always with confirmation), dismiss panels safely with `Esc`, clean full-width layout with flicker-free maximized startup, and no browser right-click menus or form autofill popups.
 - **Consistent ZIP Backup & Restore:** Export a single portable `.zip` containing a consistent SQLite snapshot (`VACUUM INTO`) plus all attachments, and restore it safely at any time.
 - **Built for Performance:** Tauri 2 (Rust + native WebView2), vanilla ES modules (no heavy frontend framework), strict offline CSP, and automatic list virtualization above 200 tasks.
@@ -58,11 +58,13 @@
 ## Installation
 
 ### Option 1: Windows Installer (recommended)
-Download and run the latest installer from the [Releases](https://github.com/Carlso16/taskflow/releases) page (or build it locally):
-- `Taskflow_0.3.2_x64-setup.exe` (~2.2 MB, NSIS installer)
-- `Taskflow_0.3.2_x64_en-US.msi` (~3.1 MB, MSI installer)
+Download and run the latest installer from the [Releases](https://github.com/Carlso16/alvior/releases) page (or build it locally):
+- `Alvior_1.0.0_x64-setup.exe` (~2.2 MB, NSIS installer)
+- `Alvior_1.0.0_x64_en-US.msi` (~3.0 MB, MSI installer)
 
 > **Requirement:** Windows 10/11 with Microsoft Edge WebView2 Runtime (preinstalled on Windows 11 and updated Windows 10 systems).
+>
+> **Windows SmartScreen notice:** Because Alvior is a free, independent open-source project distributed without a paid code-signing certificate, Windows Defender SmartScreen may display an *"Unknown publisher"* warning the first time you run the installer. You can verify the installer integrity against the `SHA-256` checksums published in each GitHub Release, or build directly from source below.
 
 ### Option 2: Build from Source
 
@@ -73,8 +75,8 @@ Download and run the latest installer from the [Releases](https://github.com/Car
 
 #### Clone & Run in Development
 ```powershell
-git clone https://github.com/Carlso16/taskflow.git
-cd taskflow
+git clone https://github.com/Carlso16/alvior.git
+cd alvior
 npm.cmd install
 npm.cmd run tauri dev
 ```
@@ -96,7 +98,16 @@ Compiled installers are generated in:
 2. **Capture, sort, and prioritize tasks:** Type a task title in the top bar and press `Enter`. Sort tasks by **Priority**, **Time remaining**, or **Time spent**, click the left circle to cycle status, click the clock icon to start/stop the timer, or press `Delete` / `Backspace` to remove the selected task, folder, or project (with confirmation).
 3. **Track checklists, details, files, and time:** Inside the task drawer, edit description notes and add visual checklist items you can check off or edit inline; log hours/minutes manually or toggle the persistent timer; attach files (with instant preview for images, PDF, `.txt`, and `.md`); and leave comments (`Ctrl+Enter` to send).
 4. **Review progress & schedules:** Open **My tasks** to focus on everything assigned to you across projects, or **Analytics** to switch between **Overview** (hours & status charts), **Gantt** (timeline for *In Progress* and *Pending* tasks), and **Week** (7-day breakdown of individual time logs where you can edit, delete, or drag logs across days).
-5. **Customize & back up:** Use the bottom sidebar bar to manage **People**, export/restore a full `.zip` **Backup** (`taskflow.db` + `files/`), switch language (**ES / EN**), or toggle **Theme**.
+5. **Customize & back up:** Use the bottom sidebar bar to manage **People**, export/restore a full `.zip` **Backup** (`alvior.db` + `files/`), switch language (**ES / EN**), or toggle **Theme**.
+
+---
+
+## Privacy & Offline Guarantee
+
+Alvior is **100% local-first and offline**:
+- Zero accounts, zero cloud servers, zero analytics, zero telemetry, and zero external network requests.
+- Enforces a strict offline Content Security Policy (`default-src 'self'`).
+- All your projects, tasks, time entries, and attachments stay exclusively on your device under `%APPDATA%\io.github.carlso16.alvior\`.
 
 ---
 
@@ -111,4 +122,5 @@ Compiled installers are generated in:
 
 ## License
 
-Open source — feel free to use, modify, and share.
+Licensed under the [MIT License](LICENSE) — Copyright (c) 2026 CRF.  
+Third-party open-source licenses and notices are listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

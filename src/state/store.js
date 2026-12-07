@@ -28,8 +28,8 @@ import {
 } from "../db/client.js";
 import { today } from "../utils/format.js";
 
-const SORT_STORAGE_KEY = "taskflow-task-sort";
-const COLLAPSED_STATUSES_KEY = "taskflow-collapsed-statuses";
+const SORT_STORAGE_KEY = "alvior-task-sort";
+const COLLAPSED_STATUSES_KEY = "alvior-collapsed-statuses";
 const VALID_SORT_BY = new Set(["priority", "due", "time"]);
 
 function loadCollapsedStatuses() {
@@ -41,7 +41,7 @@ function loadCollapsedStatuses() {
         return new Set(parsed.map(Number).filter((s) => s === 1 || s === 2 || s === 3));
       }
     }
-    if (localStorage.getItem("taskflow-done-collapsed") === "1") {
+    if (localStorage.getItem("alvior-done-collapsed") === "1") {
       return new Set([3]);
     }
   } catch {

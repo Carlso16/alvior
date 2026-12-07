@@ -1,7 +1,10 @@
 {
-  "name": "taskflow",
+  "name": "alvior",
   "private": true,
-  "version": "0.3.2",
+  "version": "1.0.0",
+  "license": "MIT",
+  "author": "CRF",
+  "repository": "https://github.com/Carlso16/alvior",
   "type": "module",
   "scripts": {
     "dev": "vite",

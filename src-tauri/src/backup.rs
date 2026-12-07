@@ -12,7 +12,7 @@ const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 pub fn prepare_backup_temp_path(app: AppHandle) -> Result<String, String> {
     let data_dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
-    let temp_db = data_dir.join("taskflow-backup-tmp.db");
+    let temp_db = data_dir.join("alvior-backup-tmp.db");
     if temp_db.exists() {
         fs::remove_file(&temp_db).map_err(|e| e.to_string())?;
     }
@@ -35,7 +35,7 @@ pub fn export_backup(app: AppHandle, zip_path: String, temp_db_path: String) -> 
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
         // 1. Base de datos consistente generada por VACUUM INTO
-        zip.start_file("taskflow.db", options)
+        zip.start_file("alvior.db", options)
             .map_err(|e| e.to_string())?;
         let mut db_file = File::open(&temp_db).map_err(|e| e.to_string())?;
         io::copy(&mut db_file, &mut zip).map_err(|e| e.to_string())?;
@@ -109,7 +109,7 @@ pub fn import_backup(app: AppHandle, zip_path: String) -> Result<usize, String> 
         let file = File::open(&zip_path).map_err(|e| format!("No se pudo abrir el ZIP: {e}"))?;
         let mut archive = ZipArchive::new(file).map_err(|e| format!("Archivo ZIP inválido: {e}"))?;
 
-        let mut has_db = false;
+        let mut found_db_name: Option<String> = None;
         let mut restored_files = 0usize;
 
         for i in 0..archive.len() {
@@ -124,7 +124,10 @@ pub fn import_backup(app: AppHandle, zip_path: String) -> Result<usize, String> 
                 continue;
             }
 
-            let is_db = enclosed == Path::new("taskflow.db");
+            let is_alvior_db = enclosed == Path::new("alvior.db");
+            let is_legacy_db =
+                enclosed == Path::new("vencejo.db") || enclosed == Path::new("taskflow.db");
+            let is_db = is_alvior_db || is_legacy_db;
             let is_attachment = enclosed.starts_with("files");
             if !is_db && !is_attachment {
                 continue;
@@ -138,31 +141,33 @@ pub fn import_backup(app: AppHandle, zip_path: String) -> Result<usize, String> 
             io::copy(&mut entry, &mut out).map_err(|e| e.to_string())?;
             out.flush().map_err(|e| e.to_string())?;
 
-            if is_db {
-                has_db = true;
+            if is_alvior_db {
+                found_db_name = Some("alvior.db".into());
+            } else if is_legacy_db && found_db_name.is_none() {
+                found_db_name = Some(enclosed.to_string_lossy().into_owned());
             } else if is_attachment {
                 restored_files += 1;
             }
         }
 
-        if !has_db {
-            return Err("El archivo ZIP no contiene taskflow.db.".into());
-        }
+        let Some(db_name) = found_db_name else {
+            return Err("El archivo ZIP no contiene alvior.db.".into());
+        };
 
         // Validar cabecera SQLite antes de tocar la BD actual
-        let staged_db = restore_tmp.join("taskflow.db");
+        let staged_db = restore_tmp.join(&db_name);
         let mut header = [0u8; 16];
         File::open(&staged_db)
             .and_then(|mut f| f.read_exact(&mut header))
-            .map_err(|_| "El archivo taskflow.db dentro del backup está dañado.".to_string())?;
+            .map_err(|_| "La base de datos dentro del backup está dañada.".to_string())?;
         if &header != SQLITE_MAGIC {
-            return Err("taskflow.db no es una base de datos SQLite válida.".into());
+            return Err("El archivo de backup no contiene una base de datos SQLite válida.".into());
         }
 
-        // Limpiar archivos WAL/SHM residuales y reemplazar taskflow.db
-        let target_db = config_dir.join("taskflow.db");
-        let _ = fs::remove_file(config_dir.join("taskflow.db-wal"));
-        let _ = fs::remove_file(config_dir.join("taskflow.db-shm"));
+        // Limpiar archivos WAL/SHM residuales y reemplazar alvior.db
+        let target_db = config_dir.join("alvior.db");
+        let _ = fs::remove_file(config_dir.join("alvior.db-wal"));
+        let _ = fs::remove_file(config_dir.join("alvior.db-shm"));
         fs::copy(&staged_db, &target_db)
             .map_err(|e| format!("No se pudo restaurar la base de datos: {e}"))?;
 
