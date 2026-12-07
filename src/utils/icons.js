@@ -37,6 +37,7 @@ export const icons = {
   arrowDown: svg('<path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>', 13),
   checkSquare: svg('<rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8.5 12.2 2.4 2.4 4.8-5.2"/>', 13),
   checkSm: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>', 11),
+  crfLogo: `<svg class="ic crf-svg" viewBox="0 0 212 226" fill="currentColor" aria-hidden="true"><path d="M171 19 A110.5 112.5 0 1 0 174 205 L159 177 A78.5 81.5 0 1 1 159 49 Z"/><path fill-rule="evenodd" d="M87 49 H118 C142 49 150 57 150 73 V93 C150 101 143 105 134 107 C144 109 150 115 150 125 V162 C150 169 152 174 155 177 H127 C124 173 123 168 123 162 V120 C123 117 120 116 114 116 V177 H87 Z M114 66 H119 C122 66 123 68 123 71 V94 C123 97 122 99 119 99 H114 Z"/><path d="M159 49 H211 V66 H186 V101 H208 V116 H186 V177 H159 Z"/></svg>`,
 };
 
 export function priorityIcon(level) {

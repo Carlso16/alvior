@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ask, open, save } from "@tauri-apps/plugin-dialog";
+import { version as appVersion } from "../../package.json";
 import { closeDb, vacuumInto } from "../db/client.js";
 import { getLang, t, toggleLang } from "../i18n/index.js";
 import {
@@ -133,6 +134,10 @@ export function renderSidebar() {
         <button type="button" id="btn-backup" title="${t("nav.backupTitle")}">${icons.archive}<span>${t("nav.backup")}</span></button>
         <button type="button" id="btn-lang" title="${t("nav.langTitle")}" aria-label="${t("nav.langAria")}"><span class="lang-code">${langCode}</span><span>${t("nav.langName")}</span></button>
         <button type="button" id="btn-theme" title="${t("nav.themeTitle")}" aria-label="${t("nav.themeAria")}">${icons.theme}<span>${t("nav.theme")}</span></button>
+      </div>
+      <div class="sb-colophon" title="CRF · Taskflow v${esc(appVersion)}">
+        <span class="crf-mark" aria-label="CRF">${icons.crfLogo}</span>
+        <span class="sb-version">v${esc(appVersion)}</span>
       </div>
     </div>
   `;

@@ -21,11 +21,17 @@
 ### Workspace, Task Sorting & Interactive Checklists
 ![Taskflow Workspace, Task Sorting and Checklists](docs/screenshots/workspace.png)
 
-### Custom Color Picker for Folders & Projects
-![Taskflow Custom Color Picker](docs/screenshots/color-picker.png)
+### Gantt Timeline
+![Taskflow Gantt Timeline](docs/screenshots/gantt.png)
+
+### Weekly Time-Log View
+![Taskflow Weekly Time-Log View](docs/screenshots/week.png)
 
 ### Time & Progress Analytics
 ![Taskflow Analytics](docs/screenshots/analytics.png)
+
+### Custom Color Picker for Folders & Projects
+![Taskflow Custom Color Picker](docs/screenshots/color-picker.png)
 
 ---
 
