@@ -186,6 +186,15 @@ export default {
   "analytics.weekDailyAvg": "Avg / active day",
   "analytics.weekBusiest": "Busiest day",
   "analytics.weekNoTime": "No time logged",
+  "analytics.weekEditLog": "Edit entry",
+  "analytics.weekDeleteLog": "Delete entry",
+  "analytics.weekEditLogTitle": "Edit time entry",
+  "analytics.weekLogDate": "Date",
+  "analytics.weekLogDuration": "Duration",
+  "analytics.weekLogNote": "Description",
+  "analytics.weekDeleteLogTitle": "Delete time entry",
+  "analytics.weekDeleteLogMsg": 'The {duration} time entry for "{title}" will be deleted.',
+  "analytics.weekDeleteLogMsgNote": 'The {duration} time entry for "{title}" ({note}) will be deleted.',
 
   // Modals
   "modal.name": "Name",
@@ -224,4 +233,5 @@ export default {
   "error.primaryUserProtected": 'The primary user cannot be deleted.',
   "error.duplicateProjectRoot": 'A project named "{name}" already exists outside folders.',
   "error.duplicateProjectFolder": 'A project named "{name}" already exists in this folder.',
+  "error.invalidDuration": "Duration must be at least 1 minute.",
 };

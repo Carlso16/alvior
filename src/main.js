@@ -135,6 +135,7 @@ const DRAWER_KEEP_OPEN_SELECTOR = [
   "#modal-root",
   "[data-task-id]",
   "[data-open-task]",
+  ".week-card-acts",
   "[data-toggle-status]",
   ".an-tabs",
   ".filter-bar",
@@ -184,6 +185,7 @@ document.addEventListener(
         e.button !== 0 ||
         modalOpen ||
         document.body.classList.contains("is-sb-dragging") ||
+        document.body.classList.contains("is-week-dragging") ||
         isProtectedPath(e.target, path),
       x: e.clientX,
       y: e.clientY,

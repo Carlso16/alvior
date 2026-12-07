@@ -1940,6 +1940,54 @@ button.danger {
   color: var(--mu);
 }
 
+.modal-log-context {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  margin-bottom: 14px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--bd);
+}
+
+.modal-log-proj {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--mu);
+}
+
+.modal-log-task {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--tx);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modal-row-2 {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.modal-duration-inputs {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.modal-duration-inputs .unit-input {
+  width: 64px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--tx);
+}
+
 .color-field-head {
   display: flex;
   align-items: center;
@@ -3165,6 +3213,12 @@ button.danger {
   box-shadow: 0 0 0 1px var(--ac-soft);
 }
 
+.week-col.drop-target {
+  background: var(--ac-soft);
+  border-color: var(--ac);
+  border-style: dashed;
+}
+
 .week-col-head {
   padding: 10px 11px 8px;
   display: flex;
@@ -3236,6 +3290,7 @@ button.danger {
 }
 
 .week-task-card {
+  position: relative;
   width: 100%;
   text-align: left;
   padding: 8px 9px;
@@ -3246,7 +3301,42 @@ button.danger {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+}
+
+.week-task-card.is-dragging {
+  opacity: 0.4;
+}
+
+body.is-week-dragging,
+body.is-week-dragging * {
+  user-select: none !important;
+  cursor: grabbing !important;
+}
+
+body.is-week-dragging .week-card-acts {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+body.is-week-dragging .week-task-card:hover .week-task-dur {
+  opacity: 1;
+}
+
+.week-drag-ghost {
+  max-width: 260px;
+}
+
+.week-drag-ghost-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.week-task-card:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 1px;
 }
 
 .week-task-card:hover {
@@ -3259,6 +3349,58 @@ button.danger {
   background: var(--ac-soft);
   border-color: var(--ac-bd);
   border-left-color: var(--wt-c, var(--ac));
+}
+
+.week-card-acts {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px;
+  border-radius: 6px;
+  background: var(--sf);
+  border: 1px solid var(--bd);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.week-task-card:hover .week-card-acts,
+.week-task-card:focus-within .week-card-acts {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.week-task-card:hover .week-task-dur,
+.week-task-card:focus-within .week-task-dur {
+  opacity: 0;
+}
+
+.week-card-act {
+  border: none;
+  background: transparent;
+  color: var(--mu);
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.week-card-act:hover {
+  background: var(--hv);
+  color: var(--tx);
+}
+
+.week-card-act.is-del:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .week-task-top {
@@ -3307,11 +3449,14 @@ button.danger {
 }
 
 .week-task-note {
-  font-size: 11px;
+  font-size: 11.5px;
+  line-height: 1.35;
   color: var(--mu);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-word;
 }
 
 .week-day-empty {

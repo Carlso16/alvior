@@ -1,7 +1,17 @@
 import { getLang, t } from "../i18n/index.js";
-import { openTaskById, store } from "../state/store.js";
+import { editTimeEntry, openTaskById, removeTimeEntry, store } from "../state/store.js";
 import { fmtShortDate, fmtWeekdayShort, fmtWeekRange, getWeekRange } from "../utils/dates.js";
 import { esc, fmtMinutes, today } from "../utils/format.js";
+import { icons } from "../utils/icons.js";
+import { openConfirmModal, openTimeEntryModal } from "./modals.js";
+
+let suppressNextClick = false;
+
+function normalizeNote(note) {
+  const trimmed = (note || "").trim();
+  if (!trimmed || trimmed.toLowerCase() === "timer") return "";
+  return trimmed;
+}
 
 export function aggregateWeekEntries(days, entries) {
   const byDate = new Map(days.map((d) => [d, []]));
@@ -17,36 +27,26 @@ export function aggregateWeekEntries(days, entries) {
 
   const columns = days.map((date) => {
     const rawEntries = byDate.get(date) || [];
-    const byTask = new Map();
     let dayMinutes = 0;
+    const items = [];
 
     for (const e of rawEntries) {
       const mins = Number(e.minutes || 0);
       dayMinutes += mins;
-      let agg = byTask.get(e.task_id);
-      if (!agg) {
-        agg = {
-          taskId: e.task_id,
-          title: e.task_title,
-          status: e.task_status,
-          projectName: e.project_name,
-          projectColor: e.project_color,
-          minutes: 0,
-          entriesCount: 0,
-          notes: [],
-          users: new Set(),
-        };
-        byTask.set(e.task_id, agg);
-      }
-      agg.minutes += mins;
-      agg.entriesCount += 1;
-      if (e.note && e.note.trim() && e.note.trim().toLowerCase() !== "timer") {
-        agg.notes.push(e.note.trim());
-      }
-      if (e.user_name) agg.users.add(e.user_name);
+      items.push({
+        id: e.id,
+        date,
+        taskId: e.task_id,
+        title: e.task_title,
+        status: e.task_status,
+        projectName: e.project_name,
+        projectColor: e.project_color,
+        minutes: mins,
+        note: normalizeNote(e.note),
+        userName: e.user_name || "",
+      });
     }
 
-    const items = [...byTask.values()].sort((a, b) => b.minutes - a.minutes || a.title.localeCompare(b.title));
     weekTotal += dayMinutes;
     if (dayMinutes > 0) activeDays += 1;
     if (dayMinutes > maxDayMinutes) {
@@ -110,7 +110,7 @@ export function renderWeeklyView(contentEl, entries) {
           const wd = fmtWeekdayShort(col.date, lang);
 
           return `
-            <section class="week-col ${isToday ? "is-today" : ""} ${isWeekend ? "is-weekend" : ""} ${col.dayMinutes === 0 ? "is-empty" : ""}">
+            <section class="week-col ${isToday ? "is-today" : ""} ${isWeekend ? "is-weekend" : ""} ${col.dayMinutes === 0 ? "is-empty" : ""}" data-week-date="${col.date}">
               <header class="week-col-head">
                 <div class="week-day-title">
                   <span class="week-wd">${esc(wd)}</span>
@@ -126,10 +126,10 @@ export function renderWeeklyView(contentEl, entries) {
                   col.items.length > 0
                     ? col.items
                         .map((item) => {
-                          const noteText = item.notes[0] || "";
+                          const noteText = item.note;
                           const metaTip = `${item.title} · ${item.projectName} · ${fmtMinutes(item.minutes)}${noteText ? ` · ${noteText}` : ""}`;
                           return `
-                            <button type="button" class="week-task-card ${store.selectedTaskId === item.taskId ? "is-selected" : ""}" data-open-task="${item.taskId}" style="--wt-c:${esc(item.projectColor)}" title="${esc(metaTip)}">
+                            <article class="week-task-card ${store.selectedTaskId === item.taskId ? "is-selected" : ""}" role="button" tabindex="0" data-open-task="${item.taskId}" data-entry-id="${item.id}" style="--wt-c:${esc(item.projectColor)}" title="${esc(metaTip)}">
                               <div class="week-task-top">
                                 <span class="week-task-proj">
                                   <i class="dot" style="background:${esc(item.projectColor)}"></i>
@@ -137,9 +137,13 @@ export function renderWeeklyView(contentEl, entries) {
                                 </span>
                                 <span class="week-task-dur">${fmtMinutes(item.minutes)}</span>
                               </div>
+                              <div class="week-card-acts">
+                                <button type="button" class="week-card-act" data-edit-entry="${item.id}" title="${t("analytics.weekEditLog")}" aria-label="${t("analytics.weekEditLog")}">${icons.edit}</button>
+                                <button type="button" class="week-card-act is-del" data-del-entry="${item.id}" title="${t("analytics.weekDeleteLog")}" aria-label="${t("analytics.weekDeleteLog")}">${icons.trash}</button>
+                              </div>
                               <div class="week-task-title">${esc(item.title)}</div>
                               ${noteText ? `<div class="week-task-note">${esc(noteText)}</div>` : ""}
-                            </button>
+                            </article>
                           `;
                         })
                         .join("")
@@ -153,10 +157,171 @@ export function renderWeeklyView(contentEl, entries) {
     </div>
   `;
 
-  contentEl.querySelectorAll("[data-open-task]").forEach((btn) => {
+  const entryById = new Map();
+  for (const col of stats.columns) {
+    for (const item of col.items) entryById.set(item.id, item);
+  }
+
+  contentEl.querySelectorAll("[data-open-task]").forEach((card) => {
+    const entryId = Number(card.dataset.entryId);
+    const item = entryById.get(entryId);
+
+    card.addEventListener("click", (e) => {
+      if (suppressNextClick) {
+        suppressNextClick = false;
+        e.stopPropagation();
+        return;
+      }
+      if (e.target instanceof Element && e.target.closest(".week-card-acts")) return;
+      e.stopPropagation();
+      openTaskById(Number(card.dataset.openTask));
+    });
+    card.addEventListener("keydown", (e) => {
+      if (e.target !== card) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openTaskById(Number(card.dataset.openTask));
+      }
+    });
+
+    if (!item) return;
+
+    card.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      if (e.target instanceof Element && e.target.closest(".week-card-acts, button")) return;
+
+      const startX = e.clientX;
+      const startY = e.clientY;
+      let dragging = false;
+      let ghost = null;
+      let targetCol = null;
+      let targetDate = null;
+
+      const setTargetCol = (nextCol) => {
+        if (targetCol === nextCol) return;
+        if (targetCol) targetCol.classList.remove("drop-target");
+        targetCol = nextCol;
+        if (targetCol) {
+          targetCol.classList.add("drop-target");
+          targetDate = targetCol.dataset.weekDate || null;
+        } else {
+          targetDate = null;
+        }
+      };
+
+      const onMove = (ev) => {
+        if (!dragging) {
+          if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 6) return;
+          dragging = true;
+          card.classList.add("is-dragging");
+          document.body.classList.add("is-week-dragging");
+          ghost = document.createElement("div");
+          ghost.className = "drag-ghost week-drag-ghost";
+          ghost.innerHTML = `
+            <i class="dot" style="background:${esc(item.projectColor)}"></i>
+            <span class="week-drag-ghost-title">${esc(item.title)}</span>
+            <span class="week-task-dur">${fmtMinutes(item.minutes)}</span>
+          `;
+          document.body.appendChild(ghost);
+        }
+
+        ghost.style.transform = `translate3d(${ev.clientX + 12}px, ${ev.clientY + 12}px, 0)`;
+
+        const under = document.elementFromPoint(ev.clientX, ev.clientY);
+        const colEl = under instanceof Element ? under.closest(".week-col[data-week-date]") : null;
+        if (colEl && colEl.dataset.weekDate && colEl.dataset.weekDate !== item.date) {
+          setTargetCol(colEl);
+        } else {
+          setTargetCol(null);
+        }
+      };
+
+      const cleanup = () => {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onCancel);
+        window.removeEventListener("keydown", onKeyDown, true);
+        card.classList.remove("is-dragging");
+        document.body.classList.remove("is-week-dragging");
+        setTargetCol(null);
+        if (ghost) {
+          ghost.remove();
+          ghost = null;
+        }
+      };
+
+      const onCancel = () => {
+        const wasDragging = dragging;
+        cleanup();
+        if (wasDragging) {
+          suppressNextClick = true;
+          window.setTimeout(() => {
+            suppressNextClick = false;
+          }, 0);
+        }
+      };
+
+      const onKeyDown = (ev) => {
+        if (ev.key === "Escape" && dragging) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          onCancel();
+        }
+      };
+
+      const onUp = async () => {
+        const wasDragging = dragging;
+        const nextDate = targetDate;
+        cleanup();
+        if (wasDragging) {
+          suppressNextClick = true;
+          window.setTimeout(() => {
+            suppressNextClick = false;
+          }, 0);
+          if (nextDate && nextDate !== item.date) {
+            await editTimeEntry(item.id, { date: nextDate });
+          }
+        }
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onCancel);
+      window.addEventListener("keydown", onKeyDown, true);
+    });
+  });
+
+  contentEl.querySelectorAll("[data-edit-entry]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
-      openTaskById(Number(btn.dataset.openTask));
+      const item = entryById.get(Number(btn.dataset.editEntry));
+      if (!item) return;
+      openTimeEntryModal({
+        taskTitle: item.title,
+        projectName: item.projectName,
+        projectColor: item.projectColor,
+        initialMinutes: item.minutes,
+        initialDate: item.date,
+        initialNote: item.note,
+        onSave: (patch) => editTimeEntry(item.id, patch),
+      });
+    });
+  });
+
+  contentEl.querySelectorAll("[data-del-entry]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const item = entryById.get(Number(btn.dataset.delEntry));
+      if (!item) return;
+      const duration = fmtMinutes(item.minutes);
+      const message = item.note
+        ? t("analytics.weekDeleteLogMsgNote", { title: item.title, duration, note: item.note })
+        : t("analytics.weekDeleteLogMsg", { title: item.title, duration });
+      openConfirmModal({
+        title: t("analytics.weekDeleteLogTitle"),
+        message,
+        onConfirm: () => removeTimeEntry(item.id),
+      });
     });
   });
 }

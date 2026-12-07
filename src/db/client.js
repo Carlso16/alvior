@@ -368,6 +368,30 @@ export async function addTimeEntry({ taskId, userId = 1, minutes, date, note = "
   return res.lastInsertId;
 }
 
+export async function updateTimeEntry(id, { minutes, date, note }) {
+  const db = await getDb();
+  const sets = [];
+  const params = [];
+  if (minutes !== undefined) {
+    params.push(Math.max(1, Math.round(Number(minutes))));
+    sets.push(`minutes = $${params.length}`);
+  }
+  if (date !== undefined) {
+    params.push(date);
+    sets.push(`date = $${params.length}`);
+  }
+  if (note !== undefined) {
+    params.push(String(note).trim());
+    sets.push(`note = $${params.length}`);
+  }
+  if (sets.length === 0) return;
+  params.push(id);
+  await db.execute(
+    `UPDATE time_entries SET ${sets.join(", ")} WHERE id = $${params.length}`,
+    params
+  );
+}
+
 export async function deleteTimeEntry(id) {
   const db = await getDb();
   await db.execute(`DELETE FROM time_entries WHERE id = $1`, [id]);

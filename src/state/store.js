@@ -24,6 +24,7 @@ import {
   updateFolder,
   updateProject,
   updateTaskField,
+  updateTimeEntry,
 } from "../db/client.js";
 import { today } from "../utils/format.js";
 
@@ -428,6 +429,24 @@ export async function logTime(taskId, minutes, note = "") {
   const mins = Math.round(Number(minutes));
   if (!Number.isFinite(mins) || mins < 1) return;
   await addTimeEntry({ taskId, userId: 1, minutes: mins, date: today(), note });
+  await refreshCurrentTasks();
+  notify();
+}
+
+export async function editTimeEntry(entryId, { minutes, date, note }) {
+  const patch = {};
+  if (minutes !== undefined) {
+    const mins = Math.round(Number(minutes));
+    if (!Number.isFinite(mins) || mins < 1) return;
+    patch.minutes = mins;
+  }
+  if (date !== undefined && date) {
+    patch.date = date;
+  }
+  if (note !== undefined) {
+    patch.note = note;
+  }
+  await updateTimeEntry(entryId, patch);
   await refreshCurrentTasks();
   notify();
 }

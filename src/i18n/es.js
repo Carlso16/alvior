@@ -186,6 +186,15 @@ export default {
   "analytics.weekDailyAvg": "Media / día activo",
   "analytics.weekBusiest": "Día más activo",
   "analytics.weekNoTime": "Sin registros",
+  "analytics.weekEditLog": "Editar registro",
+  "analytics.weekDeleteLog": "Eliminar registro",
+  "analytics.weekEditLogTitle": "Editar registro de tiempo",
+  "analytics.weekLogDate": "Fecha",
+  "analytics.weekLogDuration": "Duración",
+  "analytics.weekLogNote": "Descripción",
+  "analytics.weekDeleteLogTitle": "Eliminar registro de tiempo",
+  "analytics.weekDeleteLogMsg": 'Se eliminará el registro de {duration} en "{title}".',
+  "analytics.weekDeleteLogMsgNote": 'Se eliminará el registro de {duration} en "{title}" ({note}).',
 
   // Modals
   "modal.name": "Nombre",
@@ -224,4 +233,5 @@ export default {
   "error.primaryUserProtected": 'El usuario principal "Yo" no se puede eliminar.',
   "error.duplicateProjectRoot": 'Ya existe un proyecto llamado "{name}" fuera de carpetas.',
   "error.duplicateProjectFolder": 'Ya existe un proyecto llamado "{name}" en esta carpeta.',
+  "error.invalidDuration": "La duración debe ser de al menos 1 minuto.",
 };

@@ -250,6 +250,101 @@ export function openConfirmModal({ title, message, confirmLabel = t("common.dele
   });
 }
 
+export function openTimeEntryModal({
+  taskTitle,
+  projectName,
+  projectColor,
+  initialMinutes = 0,
+  initialDate = "",
+  initialNote = "",
+  onSave,
+}) {
+  closeModal();
+  const root = document.getElementById("modal-root");
+  const totalMins = Math.max(1, Math.round(Number(initialMinutes) || 0));
+  const initHours = Math.floor(totalMins / 60);
+  const initMins = totalMins % 60;
+
+  root.innerHTML = `
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <h3 id="modal-title">${t("analytics.weekEditLogTitle")}</h3>
+      <div class="modal-log-context">
+        <span class="modal-log-proj">
+          <i class="dot" style="background:${esc(projectColor)}"></i>
+          <span>${esc(projectName)}</span>
+        </span>
+        <span class="modal-log-task">${esc(taskTitle)}</span>
+      </div>
+      <form id="time-log-form" autocomplete="off">
+        <div class="modal-row-2">
+          <div class="modal-field">
+            <label for="time-log-hours">${t("analytics.weekLogDuration")}</label>
+            <div class="modal-duration-inputs">
+              <label class="unit-input" title="${t("drawer.hours")}">
+                <input id="time-log-hours" type="number" min="0" max="999" inputmode="numeric" value="${initHours}" autocomplete="off" aria-label="${t("drawer.hours")}" />
+                <span>h</span>
+              </label>
+              <label class="unit-input" title="${t("drawer.minutes")}">
+                <input id="time-log-mins" type="number" min="0" max="999" inputmode="numeric" value="${initMins}" autocomplete="off" aria-label="${t("drawer.minutes")}" />
+                <span>m</span>
+              </label>
+            </div>
+          </div>
+          <div class="modal-field">
+            <label for="time-log-date">${t("analytics.weekLogDate")}</label>
+            <input id="time-log-date" type="date" value="${esc(initialDate)}" autocomplete="off" required />
+          </div>
+        </div>
+        <div class="modal-field">
+          <label for="time-log-note">${t("analytics.weekLogNote")}</label>
+          <input id="time-log-note" type="text" value="${esc(initialNote)}" placeholder="${t("drawer.notePlaceholder")}" autocomplete="off" />
+        </div>
+        <div id="modal-error" class="m late" style="margin-top:8px;white-space:normal" hidden></div>
+        <div class="modal-actions">
+          <button type="button" id="modal-cancel">${t("common.cancel")}</button>
+          <button type="submit" class="pri">${t("common.save")}</button>
+        </div>
+      </form>
+    </div>
+  `;
+  root.hidden = false;
+  bindDialogLifecycle(root);
+
+  const hoursInput = root.querySelector("#time-log-hours");
+  const minsInput = root.querySelector("#time-log-mins");
+  const dateInput = root.querySelector("#time-log-date");
+  const noteInput = root.querySelector("#time-log-note");
+  const errorEl = root.querySelector("#modal-error");
+  hoursInput.focus();
+  hoursInput.select();
+
+  root.querySelector("#modal-cancel").addEventListener("click", closeModal);
+
+  root.querySelector("#time-log-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const hours = Math.max(0, Math.floor(Number(hoursInput.value) || 0));
+    const mins = Math.max(0, Math.floor(Number(minsInput.value) || 0));
+    const minutes = hours * 60 + mins;
+    if (minutes < 1) {
+      errorEl.textContent = t("error.invalidDuration");
+      errorEl.hidden = false;
+      hoursInput.focus();
+      hoursInput.select();
+      return;
+    }
+    const date = dateInput.value;
+    if (!date) return;
+    errorEl.hidden = true;
+    try {
+      await onSave({ minutes, date, note: noteInput.value.trim() });
+      closeModal();
+    } catch (err) {
+      errorEl.textContent = err instanceof Error ? err.message : String(err);
+      errorEl.hidden = false;
+    }
+  });
+}
+
 function renderSimpleMarkdown(md) {
   const inline = (line) =>
     esc(line)
