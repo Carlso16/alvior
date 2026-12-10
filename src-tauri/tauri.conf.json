@@ -4,9 +4,9 @@
   "version": "1.0.0",
   "identifier": "io.github.carlso16.alvior",
   "build": {
-    "beforeDevCommand": "npm.cmd run dev",
+    "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm.cmd run build",
+    "beforeBuildCommand": "npm run build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -28,13 +28,26 @@
   "bundle": {
     "active": true,
     "targets": "all",
+    "category": "Productivity",
+    "shortDescription": "Offline-first minimalist project, task, and time tracker",
+    "longDescription": "Alvior is a 100% offline, open-source minimalist desktop application for organizing projects, tasks, checklists, and time tracking with local SQLite storage.",
     "publisher": "CRF",
     "copyright": "Copyright (c) 2026 CRF",
     "licenseFile": "../LICENSE",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "section": "utils"
+      },
+      "rpm": {
+        "release": "1"
+      }
+    }
   }
 }

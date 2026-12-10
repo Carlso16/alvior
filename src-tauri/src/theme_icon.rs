@@ -1,6 +1,11 @@
+#[cfg(target_os = "windows")]
 use std::fs;
+#[cfg(target_os = "windows")]
 use std::path::PathBuf;
+#[cfg(target_os = "windows")]
 use tauri::{AppHandle, Manager, Window};
+#[cfg(not(target_os = "windows"))]
+use tauri::{AppHandle, Window};
 
 #[cfg(not(target_os = "windows"))]
 const ICON_DARK_PNG: &[u8] = include_bytes!("../icons/128x128.png");
@@ -24,13 +29,15 @@ pub fn set_window_theme_icon(app: AppHandle, window: Window, theme: String) -> R
 
     #[cfg(not(target_os = "windows"))]
     {
+        let _ = &app;
         let png_bytes = if is_light {
             ICON_LIGHT_PNG
         } else {
             ICON_DARK_PNG
         };
         let icon = tauri::image::Image::from_bytes(png_bytes).map_err(|e| e.to_string())?;
-        window.set_icon(icon).map_err(|e| e.to_string())?;
+        // On Wayland, runtime window icon changes may be unsupported; ignore gracefully.
+        let _ = window.set_icon(icon);
     }
 
     #[cfg(target_os = "windows")]

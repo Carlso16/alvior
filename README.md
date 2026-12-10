@@ -12,7 +12,7 @@
 
 </div>
 
-**Alvior** is an open-source, 100% offline desktop app for organizing and tracking time on your projects and duties — built with a strong focus on speed, clarity, and staying lightweight (**< 80 MB RAM** idle, **~2.2 MB** Windows installer, zero telemetry, zero remote dependencies).
+**Alvior** is an open-source, 100% offline desktop app for Windows and Linux to organize and track time on your projects and duties — built with a strong focus on speed, clarity, and staying lightweight (**< 80 MB RAM** idle, **~2.2 MB** Windows installer, zero telemetry, zero remote dependencies).
 
 ---
 
@@ -57,38 +57,57 @@
 
 ## Installation
 
-### Option 1: Windows Installer (recommended)
-Download and run the latest installer from the [Releases](https://github.com/Carlso16/alvior/releases) page (or build it locally):
-- `Alvior_1.0.0_x64-setup.exe` (~2.2 MB, NSIS installer)
+### Option 1: Prebuilt Installers (Windows & Linux)
+Download the latest package for your OS from the [Releases](https://github.com/Carlso16/alvior/releases) page:
+
+**Windows (x64):**
+- `Alvior_1.0.0_x64-setup.exe` (~2.2 MB, NSIS installer — recommended)
 - `Alvior_1.0.0_x64_en-US.msi` (~3.0 MB, MSI installer)
 
-> **Requirement:** Windows 10/11 with Microsoft Edge WebView2 Runtime (preinstalled on Windows 11 and updated Windows 10 systems).
+**Linux (x64):**
+- `.deb` (Debian / Ubuntu / Linux Mint / Pop!_OS)
+- `.rpm` (Fedora / RHEL / openSUSE)
+- `.AppImage` (portable, runs on most distributions — `chmod +x Alvior_*.AppImage`)
+
+> **Windows requirements & SmartScreen notice:** Windows 10/11 with Microsoft Edge WebView2 Runtime (preinstalled on Windows 11 and updated Windows 10). Because Alvior is a free, independent open-source project distributed without a paid code-signing certificate, Windows Defender SmartScreen may display an *"Unknown publisher"* warning on first run. Verify the `SHA-256` checksum published in each Release or build from source below.
 >
-> **Windows SmartScreen notice:** Because Alvior is a free, independent open-source project distributed without a paid code-signing certificate, Windows Defender SmartScreen may display an *"Unknown publisher"* warning the first time you run the installer. You can verify the installer integrity against the `SHA-256` checksums published in each GitHub Release, or build directly from source below.
+> **Linux requirements:** `webkit2gtk-4.1` and GTK 3 (preinstalled on most modern desktops, or installed automatically with the `.deb` / `.rpm` package). On Wayland sessions, the dock/taskbar icon follows the `.desktop` entry rather than switching dynamically with the in-app theme.
 
 ### Option 2: Build from Source
 
 #### Prerequisites
 - [Node.js](https://nodejs.org/) (v18+)
 - [Rust](https://rustup.rs/) (`rustc` and `cargo`)
-- [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (Windows)
+- **Windows:** [Visual Studio C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/)
+- **Linux (Debian / Ubuntu):**
+  ```bash
+  sudo apt update && sudo apt install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+  ```
+- **Linux (Fedora):**
+  ```bash
+  sudo dnf install -y webkit2gtk4.1-devel openssl-devel curl wget file libappindicator-gtk3-devel librsvg2-devel patchelf @development-tools
+  ```
+- **Linux (Arch):**
+  ```bash
+  sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl appmenu-gtk-module libappindicator-gtk3 librsvg patchelf
+  ```
 
 #### Clone & Run in Development
-```powershell
+```bash
 git clone https://github.com/Carlso16/alvior.git
 cd alvior
-npm.cmd install
-npm.cmd run tauri dev
+npm install
+npm run tauri dev
 ```
-*(On PowerShell with restricted script execution policy, use `npm.cmd` instead of `npm`.)*
+*(On Windows PowerShell with restricted script execution policy, use `npm.cmd` instead of `npm`.)*
 
 #### Build Release Installers
-```powershell
-npm.cmd run tauri build
+```bash
+npm run tauri build
 ```
-Compiled installers are generated in:
-- `src-tauri/target/release/bundle/nsis/`
-- `src-tauri/target/release/bundle/msi/`
+Compiled packages are generated under `src-tauri/target/release/bundle/`:
+- **Windows:** `nsis/` (`.exe`) and `msi/` (`.msi`)
+- **Linux:** `deb/` (`.deb`), `rpm/` (`.rpm`), and `appimage/` (`.AppImage`)
 
 ---
 
@@ -107,13 +126,15 @@ Compiled installers are generated in:
 Alvior is **100% local-first and offline**:
 - Zero accounts, zero cloud servers, zero analytics, zero telemetry, and zero external network requests.
 - Enforces a strict offline Content Security Policy (`default-src 'self'`).
-- All your projects, tasks, time entries, and attachments stay exclusively on your device under `%APPDATA%\io.github.carlso16.alvior\`.
+- All your projects, tasks, time entries, and attachments stay exclusively on your device:
+  - **Windows:** `%APPDATA%\io.github.carlso16.alvior\`
+  - **Linux:** `~/.config/io.github.carlso16.alvior/` (database) and `~/.local/share/io.github.carlso16.alvior/files/` (attachments)
 
 ---
 
 ## Tech Stack
 
-- **Desktop Runtime:** [Tauri 2](https://v2.tauri.app/) (Rust + system WebView2)
+- **Desktop Runtime:** [Tauri 2](https://v2.tauri.app/) (Rust + native WebView2 on Windows / WebKitGTK on Linux)
 - **Frontend:** Vanilla JavaScript (ES Modules) + CSS + [Vite](https://vite.dev/) bundler
 - **Database:** Local SQLite (`tauri-plugin-sql`) with versioned migrations
 - **Native Plugins:** `tauri-plugin-fs`, `tauri-plugin-dialog`, `tauri-plugin-opener`, and `zip` crate in Rust
