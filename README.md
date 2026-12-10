@@ -61,8 +61,8 @@
 Download the latest package for your OS from the [Releases](https://github.com/Carlso16/alvior/releases) page:
 
 **Windows (x64):**
-- `Alvior_1.0.0_x64-setup.exe` (~2.2 MB, NSIS installer — recommended)
-- `Alvior_1.0.0_x64_en-US.msi` (~3.0 MB, MSI installer)
+- `Alvior_1.0.1_x64-setup.exe` (~2.2 MB, NSIS installer — recommended)
+- `Alvior_1.0.1_x64_en-US.msi` (~3.0 MB, MSI installer)
 
 **Linux (x64):**
 - `.deb` (Debian / Ubuntu / Linux Mint / Pop!_OS)
