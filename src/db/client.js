@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import Database from "@tauri-apps/plugin-sql";
 import { t } from "../i18n/index.js";
 import { runMigrations } from "./migrations.js";
@@ -160,10 +161,13 @@ async function getNextProjectPosition(db, folderId) {
   return rows[0]?.next_pos ?? 0;
 }
 
-export async function createProject(name, color, folderId = null) {
+export async function createProject(name, color, folderId = null, sourceId = null) {
   const db = await getDb();
   const fid = folderId ?? null;
   await assertUniqueProjectName(db, name, fid);
+  if (sourceId != null) {
+    return invoke("duplicate_project", { sourceId, name: name.trim(), color, folderId: fid });
+  }
   const nextPos = await getNextProjectPosition(db, fid);
   const res = await db.execute(
     `INSERT INTO projects (name, color, folder_id, position) VALUES ($1, $2, $3, $4)`,

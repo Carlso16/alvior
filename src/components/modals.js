@@ -66,6 +66,7 @@ function bindDialogLifecycle(root, onExtraClose) {
 
 export function openProjectModal({
   title,
+  copying = false,
   initialName = "",
   initialColor = DEFAULT_PROJECT_COLOR,
   initialFolderId = null,
@@ -79,6 +80,7 @@ export function openProjectModal({
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <h3 id="modal-title">${esc(title)}</h3>
       <form id="project-form" autocomplete="off">
+        ${copying ? `<p class="m" style="white-space:normal">${t("modal.copyProjectInfo")}</p>` : ""}
         <div class="modal-field">
           <label for="project-name">${t("modal.name")}</label>
           <input id="project-name" value="${esc(initialName)}" placeholder="${t("modal.projectPlaceholder")}" autocomplete="off" required autofocus />
@@ -103,7 +105,7 @@ export function openProjectModal({
         <div id="modal-error" class="m late" style="margin-top:8px;white-space:normal" hidden></div>
         <div class="modal-actions">
           <button type="button" id="modal-cancel">${t("common.cancel")}</button>
-          <button type="submit" class="pri">${t("common.save")}</button>
+          <button type="submit" class="pri">${t(copying ? "nav.copyProject" : "common.save")}</button>
         </div>
       </form>
     </div>
@@ -122,14 +124,17 @@ export function openProjectModal({
 
   root.querySelector("#project-form").addEventListener("submit", async (e) => {
     e.preventDefault();
+    const submit = e.currentTarget.querySelector('[type="submit"]');
     const name = input.value.trim();
-    if (!name) return;
+    if (!name || submit.disabled) return;
+    submit.disabled = true;
     const folderId = folderSelect && folderSelect.value ? Number(folderSelect.value) : null;
     errorEl.hidden = true;
     try {
       await onSave({ name, color: colorPicker.getColor(), folderId });
-      closeModal();
+      if (submit.isConnected) closeModal();
     } catch (err) {
+      submit.disabled = false;
       errorEl.textContent = err instanceof Error ? err.message : String(err);
       errorEl.hidden = false;
     }

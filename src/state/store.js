@@ -280,8 +280,8 @@ export function toggleFolderCollapsed(id) {
   notify();
 }
 
-export async function addProject(name, color, folderId = null) {
-  const id = await createProject(name, color, folderId);
+export async function addProject(name, color, folderId = null, sourceId = null) {
+  const id = await createProject(name, color, folderId, sourceId);
   store.projects = await listProjects();
   if (folderId) store.collapsedFolders.delete(folderId);
   await selectProject(id);
