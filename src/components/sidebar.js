@@ -30,6 +30,16 @@ import { openBackupModal, openConfirmModal, openFolderModal, openProjectModal, o
 
 let suppressNextClick = false;
 
+function projectCopyName(project) {
+  const base = t("nav.projectCopyName", { name: project.name });
+  const taken = new Set(store.projects
+    .filter((p) => p.folder_id === project.folder_id)
+    .map((p) => p.name.trim().toLocaleLowerCase()));
+  let name = base;
+  for (let n = 2; taken.has(name.toLocaleLowerCase()); n++) name = `${base} (${n})`;
+  return name;
+}
+
 function renderProjectNav(p) {
   const active = store.view === "project" && store.activeProjectId === p.id;
   return `
@@ -37,6 +47,7 @@ function renderProjectNav(p) {
       <i class="dot" style="background:${esc(p.color)}"></i>
       <span class="nav-label">${esc(p.name)}</span>
       <button type="button" class="nav-act" data-edit-project="${p.id}" title="${t("nav.editProject")}" aria-label="${t("nav.editProject")} ${esc(p.name)}">${icons.edit}</button>
+      <button type="button" class="nav-act" data-copy-project="${p.id}" title="${t("nav.copyProject")}" aria-label="${t("nav.copyProject")} ${esc(p.name)}">${icons.copy}</button>
       <button type="button" class="nav-act" data-del-project="${p.id}" title="${t("nav.deleteProject")}" aria-label="${t("nav.deleteProject")} ${esc(p.name)}">${icons.close}</button>
     </div>
   `;
@@ -599,19 +610,23 @@ export function renderSidebar() {
     });
   });
 
-  el.querySelectorAll("[data-edit-project]").forEach((btn) => {
+  el.querySelectorAll("[data-edit-project], [data-copy-project]").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
-      const id = Number(btn.dataset.editProject);
+      const copying = btn.hasAttribute("data-copy-project");
+      const id = Number(btn.dataset.copyProject ?? btn.dataset.editProject);
       const project = store.projects.find((p) => p.id === id);
       if (!project) return;
       openProjectModal({
-        title: t("nav.editProject"),
-        initialName: project.name,
+        title: t(copying ? "nav.copyProject" : "nav.editProject"),
+        copying,
+        initialName: copying ? projectCopyName(project) : project.name,
         initialColor: project.color,
         initialFolderId: project.folder_id,
         folders: store.folders,
-        onSave: (data) => editProject(id, data),
+        onSave: copying
+          ? ({ name, color, folderId }) => addProject(name, color, folderId, id)
+          : (data) => editProject(id, data),
       });
     });
   });
