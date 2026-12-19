@@ -35,6 +35,7 @@ let renderToken = 0;
 let showTimeHistory = false;
 let checklistOpen = false;
 let focusChecklistInputAfterRender = false;
+let checklistResizeObserver = null;
 let drawerCache = {
   taskId: null,
   totalMinutes: null,
@@ -54,7 +55,33 @@ const IMAGE_MIME = {
   svg: "image/svg+xml",
 };
 
+function disconnectChecklistResizeObserver() {
+  if (checklistResizeObserver) {
+    checklistResizeObserver.disconnect();
+    checklistResizeObserver = null;
+  }
+}
+
+function autoSizeChecklistTextarea(el) {
+  if (!el) return;
+  const borderY = Math.max(0, el.offsetHeight - el.clientHeight);
+  el.style.height = "auto";
+  if (el.scrollHeight > 0) {
+    el.style.height = `${el.scrollHeight + borderY}px`;
+  }
+}
+
+function flattenChecklistNewlines(el) {
+  if (!el || (!el.value.includes("\n") && !el.value.includes("\r"))) return;
+  const pos = el.selectionStart ?? el.value.length;
+  const before = el.value.slice(0, pos).replace(/\r?\n+/g, " ");
+  const after = el.value.slice(pos).replace(/\r?\n+/g, " ");
+  el.value = before + after;
+  el.setSelectionRange(before.length, before.length);
+}
+
 function resetDrawerCache() {
+  disconnectChecklistResizeObserver();
   for (const url of drawerCache.thumbMap.values()) URL.revokeObjectURL(url);
   drawerCache = {
     taskId: null,
@@ -426,7 +453,7 @@ function renderDescriptionInner(task) {
                                 <input type="checkbox" class="cl-checkbox" data-cl-toggle="${idx}" ${it.checked ? "checked" : ""} />
                                 <span class="cl-box" aria-hidden="true">${icons.checkSm}</span>
                               </label>
-                              <input type="text" class="cl-item-input" data-cl-edit="${idx}" value="${esc(it.text)}" autocomplete="off" aria-label="${esc(t("drawer.checklistItemAria"))}" />
+                              <textarea class="cl-item-input" rows="1" data-cl-edit="${idx}" autocomplete="off" aria-label="${esc(t("drawer.checklistItemAria"))}">${esc(it.text)}</textarea>
                               <button type="button" class="cl-del" data-cl-del="${idx}" title="${t("drawer.removeChecklistItem")}" aria-label="${t("drawer.removeChecklistItem")}">${icons.close}</button>
                             </div>
                           `
@@ -437,7 +464,7 @@ function renderDescriptionInner(task) {
               }
               <div class="cl-add-row">
                 <span class="cl-add-ic" aria-hidden="true">${icons.plus}</span>
-                <input id="dr-cl-add" class="cl-add-input" placeholder="${t("drawer.addChecklistPlaceholder")}" aria-label="${t("drawer.addChecklistPlaceholder")}" autocomplete="off" />
+                <textarea id="dr-cl-add" class="cl-add-input" rows="1" placeholder="${t("drawer.addChecklistPlaceholder")}" aria-label="${t("drawer.addChecklistPlaceholder")}" autocomplete="off"></textarea>
                 <button type="button" id="dr-cl-add-btn" class="cl-add-btn" title="${t("common.add")}">${t("common.add")}</button>
               </div>
             </div>
@@ -449,6 +476,7 @@ function renderDescriptionInner(task) {
 }
 
 function bindDescriptionSection(drawer, task) {
+  disconnectChecklistResizeObserver();
   const wrap = drawer.querySelector("#dr-desc-wrap");
   if (!wrap) return;
 
@@ -505,14 +533,18 @@ function bindDescriptionSection(drawer, task) {
     });
   });
 
+  const clTextareas = [];
+
   wrap.querySelectorAll("[data-cl-edit]").forEach((input) => {
+    clTextareas.push(input);
     const idx = Number(input.dataset.clEdit);
     const original = items[idx]?.text ?? "";
 
     const saveItemText = () => {
-      const val = input.value.trim();
+      const val = input.value.replace(/\r?\n+/g, " ").trim();
       if (val === original) {
         input.value = original;
+        autoSizeChecklistTextarea(input);
         return;
       }
       if (!val) {
@@ -525,6 +557,10 @@ function bindDescriptionSection(drawer, task) {
       commit(getCurrentNotes(), nextItems);
     };
 
+    input.addEventListener("input", () => {
+      flattenChecklistNewlines(input);
+      autoSizeChecklistTextarea(input);
+    });
     input.addEventListener("blur", saveItemText);
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
@@ -534,6 +570,7 @@ function bindDescriptionSection(drawer, task) {
         e.preventDefault();
         e.stopPropagation();
         input.value = original;
+        autoSizeChecklistTextarea(input);
         input.blur();
       }
     });
@@ -552,20 +589,26 @@ function bindDescriptionSection(drawer, task) {
   const addInput = wrap.querySelector("#dr-cl-add");
   const addBtn = wrap.querySelector("#dr-cl-add-btn");
   if (addInput) {
+    clTextareas.push(addInput);
     if (focusChecklistInputAfterRender) {
       focusChecklistInputAfterRender = false;
       addInput.focus();
     }
 
     const submitNewItem = () => {
-      const val = addInput.value.trim();
+      const val = addInput.value.replace(/\r?\n+/g, " ").trim();
       if (!val) return;
       addInput.value = "";
+      autoSizeChecklistTextarea(addInput);
       checklistOpen = true;
       focusChecklistInputAfterRender = true;
       commit(getCurrentNotes(), [...items, { checked: false, text: val }]);
     };
 
+    addInput.addEventListener("input", () => {
+      flattenChecklistNewlines(addInput);
+      autoSizeChecklistTextarea(addInput);
+    });
     addInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
@@ -574,6 +617,7 @@ function bindDescriptionSection(drawer, task) {
         e.preventDefault();
         e.stopPropagation();
         addInput.value = "";
+        autoSizeChecklistTextarea(addInput);
         addInput.blur();
       }
     });
@@ -583,6 +627,19 @@ function bindDescriptionSection(drawer, task) {
         e.stopPropagation();
         submitNewItem();
       });
+    }
+  }
+
+  if (clTextareas.length > 0) {
+    const resizeAll = () => {
+      clTextareas.forEach(autoSizeChecklistTextarea);
+    };
+    resizeAll();
+    requestAnimationFrame(resizeAll);
+    const clSection = wrap.querySelector(".cl-section");
+    if (clSection && typeof ResizeObserver === "function") {
+      checklistResizeObserver = new ResizeObserver(resizeAll);
+      checklistResizeObserver.observe(clSection);
     }
   }
 }

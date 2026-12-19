@@ -33,7 +33,10 @@ export function splitDescription(raw) {
 export function serializeDescription(notes, items) {
   const cleanNotes = String(notes ?? "").replace(/\r\n/g, "\n").replace(/\n+$/, "");
   const checkLines = (items || [])
-    .map((it) => ({ checked: Boolean(it.checked), text: String(it.text ?? "").trim() }))
+    .map((it) => ({
+      checked: Boolean(it.checked),
+      text: String(it.text ?? "").replace(/\r?\n+/g, " ").trim(),
+    }))
     .filter((it) => it.text.length > 0)
     .map((it) => `- [${it.checked ? "x" : " "}] ${it.text}`);
 

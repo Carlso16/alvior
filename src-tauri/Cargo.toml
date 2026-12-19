@@ -1,6 +1,6 @@
 [package]
 name = "alvior"
-version = "1.0.1"
+version = "1.0.2"
 description = "Alvior - Offline-first minimalist project, task, and time tracker"
 authors = ["CRF"]
 license = "MIT"

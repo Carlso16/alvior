@@ -2567,7 +2567,7 @@ button.danger {
 
 .cl-item {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   padding: 2px 4px;
   border-radius: 6px;
@@ -2585,6 +2585,7 @@ button.danger {
   cursor: pointer;
   flex-shrink: 0;
   padding: 2px;
+  margin-top: 3px;
 }
 
 .cl-checkbox {
@@ -2623,13 +2624,20 @@ button.danger {
 .cl-item-input {
   flex: 1;
   min-width: 0;
+  display: block;
   border: 1px solid transparent;
   background: transparent;
   padding: 3px 5px;
   border-radius: 5px;
   font-size: 13px;
   line-height: 1.4;
+  min-height: 26px;
   color: var(--tx);
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
 }
 
 .cl-item-input:focus {
@@ -2644,22 +2652,27 @@ button.danger {
 }
 
 .cl-del {
-  display: none;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 22px;
   height: 22px;
+  margin-top: 2px;
   padding: 0;
   border: none;
   background: transparent;
   color: var(--mu);
   border-radius: 5px;
   flex-shrink: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms ease, background-color 100ms ease, color 100ms ease;
 }
 
 .cl-item:hover .cl-del,
 .cl-item:focus-within .cl-del {
-  display: inline-flex;
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .cl-del:hover {
@@ -2669,7 +2682,7 @@ button.danger {
 
 .cl-add-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   padding: 2px 4px 0;
 }
@@ -2679,17 +2692,26 @@ button.danger {
   display: inline-flex;
   align-items: center;
   flex-shrink: 0;
+  margin-top: 6px;
 }
 
 .cl-add-input {
   flex: 1;
   min-width: 0;
+  display: block;
   border: 1px solid transparent;
   background: transparent;
   padding: 4px 6px;
   border-radius: 6px;
   font-size: 13px;
+  line-height: 1.4;
+  min-height: 28px;
   color: var(--tx);
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
 }
 
 .cl-add-input:focus {
@@ -2700,6 +2722,7 @@ button.danger {
 
 .cl-add-btn {
   height: 26px;
+  margin-top: 1px;
   padding: 0 9px;
   font-size: 12px;
   border-radius: 6px;
@@ -2717,6 +2740,7 @@ button.danger {
 @media (prefers-reduced-motion: reduce) {
   .cl-progress-fill,
   .cl-box,
+  .cl-del,
   .tf-toast {
     transition: none;
   }
