@@ -116,6 +116,12 @@ const MIGRATIONS = [
       `ALTER TABLE tasks ADD COLUMN start_date TEXT`,
     ],
   },
+  {
+    version: 7,
+    statements: [
+      `ALTER TABLE time_entries ADD COLUMN wasted_minutes INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
 ];
 
 export async function runMigrations(db) {

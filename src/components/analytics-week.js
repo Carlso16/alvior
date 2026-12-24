@@ -3,6 +3,7 @@ import { editTimeEntry, openTaskById, removeTimeEntry, store } from "../state/st
 import { fmtShortDate, fmtWeekdayShort, fmtWeekRange, getWeekRange } from "../utils/dates.js";
 import { esc, fmtMinutes, today } from "../utils/format.js";
 import { icons } from "../utils/icons.js";
+import { calcEffectiveMinutes, calcEfficiencyPct } from "../utils/time-efficiency.js";
 import { openConfirmModal, openTimeEntryModal } from "./modals.js";
 
 let suppressNextClick = false;
@@ -31,8 +32,11 @@ export function aggregateWeekEntries(days, entries) {
     const items = [];
 
     for (const e of rawEntries) {
-      const mins = Number(e.minutes || 0);
-      dayMinutes += mins;
+      const rawMins = Number(e.minutes || 0);
+      const wastedMins = Number(e.wasted_minutes || 0);
+      const effMins = calcEffectiveMinutes(rawMins, wastedMins);
+      const efficiencyPct = calcEfficiencyPct(rawMins, wastedMins);
+      dayMinutes += effMins;
       items.push({
         id: e.id,
         date,
@@ -41,7 +45,10 @@ export function aggregateWeekEntries(days, entries) {
         status: e.task_status,
         projectName: e.project_name,
         projectColor: e.project_color,
-        minutes: mins,
+        minutes: rawMins,
+        wastedMinutes: wastedMins,
+        effectiveMinutes: effMins,
+        efficiencyPct,
         note: normalizeNote(e.note),
         userName: e.user_name || "",
       });
@@ -127,7 +134,17 @@ export function renderWeeklyView(contentEl, entries) {
                     ? col.items
                         .map((item) => {
                           const noteText = item.note;
-                          const metaTip = `${item.title} · ${item.projectName} · ${fmtMinutes(item.minutes)}${noteText ? ` · ${noteText}` : ""}`;
+                          const effText = fmtMinutes(item.effectiveMinutes);
+                          const breakdownTip =
+                            item.wastedMinutes > 0
+                              ? t("drawer.timeBreakdown", {
+                                  effective: effText,
+                                  total: fmtMinutes(item.minutes),
+                                  wasted: fmtMinutes(item.wastedMinutes),
+                                  pct: item.efficiencyPct,
+                                })
+                              : effText;
+                          const metaTip = `${item.title} · ${item.projectName} · ${breakdownTip}${noteText ? ` · ${noteText}` : ""}`;
                           return `
                             <article class="week-task-card ${store.selectedTaskId === item.taskId ? "is-selected" : ""}" role="button" tabindex="0" data-open-task="${item.taskId}" data-entry-id="${item.id}" style="--wt-c:${esc(item.projectColor)}" title="${esc(metaTip)}">
                               <div class="week-task-top">
@@ -135,7 +152,14 @@ export function renderWeeklyView(contentEl, entries) {
                                   <i class="dot" style="background:${esc(item.projectColor)}"></i>
                                   <span>${esc(item.projectName)}</span>
                                 </span>
-                                <span class="week-task-dur">${fmtMinutes(item.minutes)}</span>
+                                <span class="week-task-dur-wrap">
+                                  ${
+                                    item.wastedMinutes > 0
+                                      ? `<span class="week-task-eff ${item.effectiveMinutes === 0 ? "is-zero" : ""}">${item.efficiencyPct}%</span>`
+                                      : ""
+                                  }
+                                  <span class="week-task-dur">${effText}</span>
+                                </span>
                               </div>
                               <div class="week-card-acts">
                                 <button type="button" class="week-card-act" data-edit-entry="${item.id}" title="${t("analytics.weekEditLog")}" aria-label="${t("analytics.weekEditLog")}">${icons.edit}</button>
@@ -220,7 +244,7 @@ export function renderWeeklyView(contentEl, entries) {
           ghost.innerHTML = `
             <i class="dot" style="background:${esc(item.projectColor)}"></i>
             <span class="week-drag-ghost-title">${esc(item.title)}</span>
-            <span class="week-task-dur">${fmtMinutes(item.minutes)}</span>
+            <span class="week-task-dur">${fmtMinutes(item.effectiveMinutes)}</span>
           `;
           document.body.appendChild(ghost);
         }
@@ -301,6 +325,7 @@ export function renderWeeklyView(contentEl, entries) {
         projectName: item.projectName,
         projectColor: item.projectColor,
         initialMinutes: item.minutes,
+        initialWastedMinutes: item.wastedMinutes,
         initialDate: item.date,
         initialNote: item.note,
         onSave: (patch) => editTimeEntry(item.id, patch),
@@ -313,7 +338,7 @@ export function renderWeeklyView(contentEl, entries) {
       e.stopPropagation();
       const item = entryById.get(Number(btn.dataset.delEntry));
       if (!item) return;
-      const duration = fmtMinutes(item.minutes);
+      const duration = fmtMinutes(item.effectiveMinutes);
       const message = item.note
         ? t("analytics.weekDeleteLogMsgNote", { title: item.title, duration, note: item.note })
         : t("analytics.weekDeleteLogMsg", { title: item.title, duration });

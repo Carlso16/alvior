@@ -1,8 +1,15 @@
 import "./styles.css";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { renderAnalyticsView } from "./components/analytics.js";
 import { openConfirmModal } from "./components/modals.js";
-import { renderSidebar } from "./components/sidebar.js";
+import {
+  closeSettingsPopover,
+  isSettingsPopoverOpen,
+  renderSidebar,
+  syncTrayLocale,
+} from "./components/sidebar.js";
 import { renderTaskDrawer } from "./components/task-drawer.js";
 import { cleanupVirtualList, renderMyTasksView, renderProjectView } from "./components/task-list.js";
 import { onLangChange, t } from "./i18n/index.js";
@@ -23,20 +30,26 @@ let timerTickId = null;
 
 initTheme();
 
+function updateTimerElapsedDom() {
+  if (!store.activeTimer || document.hidden) return;
+  const text = fmtElapsed(store.activeTimer.started_at);
+  document.querySelectorAll("[data-timer-elapsed]").forEach((el) => {
+    el.textContent = text;
+  });
+}
+
 function syncTimerTicker() {
   if (store.activeTimer && !timerTickId) {
-    timerTickId = window.setInterval(() => {
-      if (!store.activeTimer) return;
-      const text = fmtElapsed(store.activeTimer.started_at);
-      document.querySelectorAll("[data-timer-elapsed]").forEach((el) => {
-        el.textContent = text;
-      });
-    }, 1000);
+    timerTickId = window.setInterval(updateTimerElapsedDom, 1000);
   } else if (!store.activeTimer && timerTickId) {
     window.clearInterval(timerTickId);
     timerTickId = null;
   }
 }
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) updateTimerElapsedDom();
+});
 
 function syncLandmarks() {
   const sb = document.getElementById("sb");
@@ -133,6 +146,8 @@ document.addEventListener("contextmenu", (e) => {
 const DRAWER_KEEP_OPEN_SELECTOR = [
   "#dr",
   "#modal-root",
+  "#settings-popover",
+  "#btn-settings",
   "[data-task-id]",
   "[data-open-task]",
   ".week-card-acts",
@@ -240,6 +255,12 @@ document.addEventListener("keydown", (e) => {
   const modal = document.getElementById("modal-root");
   if (modal && !modal.hidden) return;
 
+  if (e.key === "Escape" && isSettingsPopoverOpen()) {
+    e.preventDefault();
+    closeSettingsPopover();
+    return;
+  }
+
   if (e.key === "Escape" && store.selectedTaskId) {
     const active = document.activeElement;
     if (active instanceof HTMLElement && active.closest("#dr") && isInteractiveInput(active)) {
@@ -281,6 +302,7 @@ document.addEventListener("keydown", (e) => {
 });
 
 function revealMainWindow() {
+  syncTrayLocale();
   requestAnimationFrame(() => {
     const win = getCurrentWindow();
     win
@@ -292,6 +314,17 @@ function revealMainWindow() {
       .catch(() => {});
   });
 }
+
+listen("alvior:request-tray-close", () => {
+  if (document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+  window.setTimeout(() => {
+    invoke("close_to_tray").catch(() => {});
+  }, 80);
+}).catch(() => {});
+
+onLangChange(syncTrayLocale);
 
 initStore()
   .then(revealMainWindow)

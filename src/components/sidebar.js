@@ -24,11 +24,264 @@ import {
 } from "../state/store.js";
 import { esc, fmtElapsed, today } from "../utils/format.js";
 import { icons } from "../utils/icons.js";
-import { getBrandLogoUrl, toggleTheme } from "../utils/theme.js";
+import { getEffectiveTheme, getBrandLogoUrl, toggleTheme } from "../utils/theme.js";
 import { showToast } from "../utils/toast.js";
-import { openBackupModal, openConfirmModal, openFolderModal, openProjectModal, openUsersModal } from "./modals.js";
+import {
+  openBackupModal,
+  openConfirmModal,
+  openFolderModal,
+  openProjectModal,
+  openShortcutModal,
+  openUsersModal,
+} from "./modals.js";
 
 let suppressNextClick = false;
+let settingsPopoverOpen = false;
+let appSettingsCache = {
+  tray_enabled: true,
+  shortcut_enabled: true,
+  shortcut: "Alt+A",
+  shortcut_registered: true,
+  shortcut_error: null,
+};
+let appSettingsLoaded = false;
+
+export function syncTrayLocale() {
+  invoke("sync_tray_locale", {
+    openLabel: t("tray.open"),
+    quitLabel: t("tray.quit"),
+    tooltip: "Alvior",
+  }).catch(() => {});
+}
+
+async function refreshAppSettings() {
+  try {
+    const data = await invoke("get_app_settings");
+    if (data && typeof data === "object") {
+      appSettingsCache = data;
+      appSettingsLoaded = true;
+      if (settingsPopoverOpen) renderSettingsPopover();
+    }
+  } catch {
+    // Ignore outside Tauri runtime
+  }
+}
+
+export function isSettingsPopoverOpen() {
+  return settingsPopoverOpen;
+}
+
+export function closeSettingsPopover() {
+  if (!settingsPopoverOpen) return;
+  settingsPopoverOpen = false;
+  document.getElementById("settings-popover")?.remove();
+  const btn = document.getElementById("btn-settings");
+  if (btn) {
+    btn.classList.remove("is-open");
+    btn.setAttribute("aria-expanded", "false");
+  }
+}
+
+function handleOpenUsers() {
+  closeSettingsPopover();
+  openUsersModal({
+    getUsers: () => store.users,
+    onAdd: (name) => addUser(name),
+    onDelete: (id) => removeUser(id),
+  });
+}
+
+function handleOpenBackup() {
+  closeSettingsPopover();
+  openBackupModal({
+    onExport: async () => {
+      const zipPath = await save({
+        defaultPath: `alvior-backup-${today()}.zip`,
+        filters: [{ name: "ZIP", extensions: ["zip"] }],
+      });
+      if (!zipPath) return null;
+      const tempDbPath = await invoke("prepare_backup_temp_path");
+      await vacuumInto(tempDbPath);
+      const count = await invoke("export_backup", { zipPath, tempDbPath });
+      return count === 1 ? t("modal.backupExportedOne") : t("modal.backupExportedMany", { n: count });
+    },
+    onImport: async () => {
+      const zipPath = await open({
+        multiple: false,
+        filters: [{ name: "ZIP", extensions: ["zip"] }],
+      });
+      if (!zipPath || Array.isArray(zipPath)) return null;
+      const confirmed = await ask(t("modal.backupConfirmMsg"), {
+        title: t("modal.backupConfirmTitle"),
+        kind: "warning",
+      });
+      if (!confirmed) return null;
+      await closeDb();
+      try {
+        const count = await invoke("import_backup", { zipPath });
+        await reloadAfterRestore();
+        return count === 1 ? t("modal.backupRestoredOne") : t("modal.backupRestoredMany", { n: count });
+      } catch (err) {
+        await reloadAfterRestore().catch(() => {});
+        throw err;
+      }
+    },
+  });
+}
+
+async function handleOpenShortcut() {
+  closeSettingsPopover();
+  await refreshAppSettings();
+  openShortcutModal({
+    settings: appSettingsCache,
+    onPauseShortcut: () => {
+      invoke("pause_global_shortcut").catch(() => {});
+    },
+    onResumeShortcut: () => {
+      invoke("resume_global_shortcut").catch(() => {});
+    },
+    onSave: async ({ tray_enabled, shortcut_enabled, shortcut }) => {
+      const updated = await invoke("save_app_settings", {
+        trayEnabled: tray_enabled,
+        shortcutEnabled: shortcut_enabled,
+        shortcut,
+      });
+      appSettingsCache = updated;
+      appSettingsLoaded = true;
+      showToast(t("shortcut.savedToast"));
+    },
+  });
+}
+
+function positionSettingsPopover(pop) {
+  const btn = document.getElementById("btn-settings");
+  if (!btn || !pop) return;
+  const rect = btn.getBoundingClientRect();
+  const popWidth = 268;
+  const left = Math.max(10, Math.min(rect.left, window.innerWidth - popWidth - 12));
+  const bottom = Math.max(12, window.innerHeight - rect.top + 8);
+  pop.style.left = `${left}px`;
+  pop.style.bottom = `${bottom}px`;
+}
+
+function renderSettingsPopover() {
+  let pop = document.getElementById("settings-popover");
+  if (!settingsPopoverOpen) {
+    pop?.remove();
+    return;
+  }
+  if (!pop) {
+    pop = document.createElement("div");
+    pop.id = "settings-popover";
+    pop.className = "settings-popover";
+    pop.setAttribute("role", "menu");
+    pop.setAttribute("aria-label", t("nav.settings"));
+    document.body.appendChild(pop);
+  }
+
+  const themeLabel = getEffectiveTheme() === "dark" ? t("settings.themeDark") : t("settings.themeLight");
+  const langLabel = getLang() === "es" ? "Español" : "English";
+  const shortcutHint = appSettingsCache.shortcut_enabled
+    ? appSettingsCache.shortcut || "Alt+A"
+    : t("settings.shortcutOff");
+
+  pop.innerHTML = `
+    <div class="sp-group">
+      <div class="sp-heading">${t("settings.groupWorkspace")}</div>
+      <button type="button" class="sp-item" role="menuitem" data-sp-act="users">
+        <span class="sp-ic">${icons.users}</span>
+        <span class="sp-label">${t("nav.people")}</span>
+      </button>
+      <button type="button" class="sp-item" role="menuitem" data-sp-act="backup">
+        <span class="sp-ic">${icons.archive}</span>
+        <span class="sp-label">${t("nav.backupTitle")}</span>
+      </button>
+    </div>
+
+    <div class="sp-group">
+      <div class="sp-heading">${t("settings.groupPreferences")}</div>
+      <button type="button" class="sp-item" role="menuitem" data-sp-act="theme">
+        <span class="sp-ic">${icons.theme}</span>
+        <span class="sp-label">${t("nav.theme")}</span>
+        <span class="sp-meta">${esc(themeLabel)}</span>
+      </button>
+      <button type="button" class="sp-item" role="menuitem" data-sp-act="lang">
+        <span class="sp-ic">${icons.globe}</span>
+        <span class="sp-label">${t("settings.language")}</span>
+        <span class="sp-meta">${esc(langLabel)}</span>
+      </button>
+      <button type="button" class="sp-item" role="menuitem" data-sp-act="shortcut">
+        <span class="sp-ic">${icons.keyboard}</span>
+        <span class="sp-label">${t("settings.shortcut")}</span>
+        <span class="sp-meta ${appSettingsCache.shortcut_enabled ? "is-key" : ""}">${esc(shortcutHint)}</span>
+      </button>
+    </div>
+
+    <div class="sp-sep" role="separator"></div>
+
+    <div class="sp-group">
+      <button type="button" class="sp-item is-quit" role="menuitem" data-sp-act="quit">
+        <span class="sp-ic">${icons.power}</span>
+        <span class="sp-label">${t("settings.quit")}</span>
+      </button>
+    </div>
+  `;
+
+  positionSettingsPopover(pop);
+
+  pop.querySelector('[data-sp-act="users"]')?.addEventListener("click", handleOpenUsers);
+  pop.querySelector('[data-sp-act="backup"]')?.addEventListener("click", handleOpenBackup);
+  pop.querySelector('[data-sp-act="theme"]')?.addEventListener("click", () => {
+    toggleTheme();
+    renderSettingsPopover();
+  });
+  pop.querySelector('[data-sp-act="lang"]')?.addEventListener("click", () => {
+    toggleLang();
+    syncTrayLocale();
+  });
+  pop.querySelector('[data-sp-act="shortcut"]')?.addEventListener("click", handleOpenShortcut);
+  pop.querySelector('[data-sp-act="quit"]')?.addEventListener("click", () => {
+    closeSettingsPopover();
+    invoke("quit_app").catch(() => {});
+  });
+}
+
+function toggleSettingsPopover() {
+  if (settingsPopoverOpen) {
+    closeSettingsPopover();
+    return;
+  }
+  settingsPopoverOpen = true;
+  const btn = document.getElementById("btn-settings");
+  if (btn) {
+    btn.classList.add("is-open");
+    btn.setAttribute("aria-expanded", "true");
+  }
+  renderSettingsPopover();
+  refreshAppSettings();
+}
+
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    if (!settingsPopoverOpen) return;
+    const target = e.target;
+    if (
+      target instanceof Element &&
+      (target.closest("#settings-popover") || target.closest("#btn-settings"))
+    ) {
+      return;
+    }
+    closeSettingsPopover();
+  },
+  true
+);
+
+window.addEventListener("resize", () => {
+  if (settingsPopoverOpen) {
+    positionSettingsPopover(document.getElementById("settings-popover"));
+  }
+});
 
 function renderProjectNav(p) {
   const active = store.view === "project" && store.activeProjectId === p.id;
@@ -87,7 +340,9 @@ export function renderSidebar() {
   const el = document.getElementById("sb");
   const prevScrollTop = el.querySelector("#sb-scroll")?.scrollTop ?? 0;
   const rootProjects = store.projects.filter((p) => !p.folder_id);
-  const langCode = getLang().toUpperCase();
+  if (!appSettingsLoaded) {
+    refreshAppSettings();
+  }
 
   el.innerHTML = `
     <div class="brand">
@@ -129,18 +384,22 @@ export function renderSidebar() {
             </div>`
           : ""
       }
-      <div class="tools-row">
-        <button type="button" id="btn-users" title="${t("nav.managePeople")}">${icons.users}<span>${t("nav.people")}</span></button>
-        <button type="button" id="btn-backup" title="${t("nav.backupTitle")}">${icons.archive}<span>${t("nav.backup")}</span></button>
-        <button type="button" id="btn-lang" title="${t("nav.langTitle")}" aria-label="${t("nav.langAria")}"><span class="lang-code">${langCode}</span><span>${t("nav.langName")}</span></button>
-        <button type="button" id="btn-theme" title="${t("nav.themeTitle")}" aria-label="${t("nav.themeAria")}">${icons.theme}<span>${t("nav.theme")}</span></button>
-      </div>
-      <div class="sb-colophon" title="CRF · Alvior v${esc(appVersion)}">
-        <span class="crf-mark" aria-label="CRF">${icons.crfLogo}</span>
-        <span class="sb-version">v${esc(appVersion)}</span>
+      <div class="sb-foot">
+        <div class="sb-colophon" title="CRF · Alvior v${esc(appVersion)}">
+          <span class="crf-mark" aria-label="CRF">${icons.crfLogo}</span>
+          <span class="sb-version">v${esc(appVersion)}</span>
+        </div>
+        <button type="button" id="btn-settings" class="sb-gear-btn ${settingsPopoverOpen ? "is-open" : ""}" title="${t("nav.settings")}" aria-label="${t("nav.settings")}" aria-haspopup="menu" aria-expanded="${settingsPopoverOpen}">
+          ${icons.settings}
+          <span class="sb-gear-label">${t("nav.settings")}</span>
+        </button>
       </div>
     </div>
   `;
+
+  if (settingsPopoverOpen) {
+    renderSettingsPopover();
+  }
 
   const scrollEl = el.querySelector("#sb-scroll");
   if (scrollEl && prevScrollTop > 0) {
@@ -645,52 +904,9 @@ export function renderSidebar() {
     });
   });
 
-  el.querySelector("#btn-lang").addEventListener("click", toggleLang);
-  el.querySelector("#btn-theme").addEventListener("click", toggleTheme);
-
-  el.querySelector("#btn-users").addEventListener("click", () => {
-    openUsersModal({
-      getUsers: () => store.users,
-      onAdd: (name) => addUser(name),
-      onDelete: (id) => removeUser(id),
-    });
-  });
-
-  el.querySelector("#btn-backup").addEventListener("click", () => {
-    openBackupModal({
-      onExport: async () => {
-        const zipPath = await save({
-          defaultPath: `alvior-backup-${today()}.zip`,
-          filters: [{ name: "ZIP", extensions: ["zip"] }],
-        });
-        if (!zipPath) return null;
-        const tempDbPath = await invoke("prepare_backup_temp_path");
-        await vacuumInto(tempDbPath);
-        const count = await invoke("export_backup", { zipPath, tempDbPath });
-        return count === 1 ? t("modal.backupExportedOne") : t("modal.backupExportedMany", { n: count });
-      },
-      onImport: async () => {
-        const zipPath = await open({
-          multiple: false,
-          filters: [{ name: "ZIP", extensions: ["zip"] }],
-        });
-        if (!zipPath || Array.isArray(zipPath)) return null;
-        const confirmed = await ask(t("modal.backupConfirmMsg"), {
-          title: t("modal.backupConfirmTitle"),
-          kind: "warning",
-        });
-        if (!confirmed) return null;
-        await closeDb();
-        try {
-          const count = await invoke("import_backup", { zipPath });
-          await reloadAfterRestore();
-          return count === 1 ? t("modal.backupRestoredOne") : t("modal.backupRestoredMany", { n: count });
-        } catch (err) {
-          await reloadAfterRestore().catch(() => {});
-          throw err;
-        }
-      },
-    });
+  el.querySelector("#btn-settings")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleSettingsPopover();
   });
 
   const timerOpenBtn = el.querySelector("#sb-timer-open");

@@ -2,6 +2,8 @@ import Database from "@tauri-apps/plugin-sql";
 import { t } from "../i18n/index.js";
 import { runMigrations } from "./migrations.js";
 
+const EFFECTIVE_MINUTES_SQL = "MAX(0, te.minutes - COALESCE(te.wasted_minutes, 0))";
+
 let dbPromise = null;
 
 export function getDb() {
@@ -237,7 +239,7 @@ export async function listTasksByProject(projectId) {
     `SELECT t.id, t.project_id, t.title, t.description, t.status, t.priority,
             t.assignee_id, t.start_date, t.due_date, t.position, t.created_at,
             u.name AS assignee_name,
-            COALESCE((SELECT SUM(te.minutes) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
+            COALESCE((SELECT SUM(${EFFECTIVE_MINUTES_SQL}) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
      FROM tasks t
      LEFT JOIN users u ON u.id = t.assignee_id
      WHERE t.project_id = $1
@@ -254,7 +256,7 @@ export async function getTaskById(taskId) {
             u.name AS assignee_name,
             p.name AS project_name,
             p.color AS project_color,
-            COALESCE((SELECT SUM(te.minutes) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
+            COALESCE((SELECT SUM(${EFFECTIVE_MINUTES_SQL}) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
      FROM tasks t
      JOIN projects p ON p.id = t.project_id
      LEFT JOIN users u ON u.id = t.assignee_id
@@ -349,7 +351,9 @@ export async function deleteAttachment(id) {
 export async function listTimeEntries(taskId) {
   const db = await getDb();
   return db.select(
-    `SELECT te.id, te.task_id, te.user_id, te.minutes, te.date, te.note, u.name AS user_name
+    `SELECT te.id, te.task_id, te.user_id, te.minutes,
+            COALESCE(te.wasted_minutes, 0) AS wasted_minutes,
+            te.date, te.note, u.name AS user_name
      FROM time_entries te
      LEFT JOIN users u ON u.id = te.user_id
      WHERE te.task_id = $1
@@ -358,23 +362,43 @@ export async function listTimeEntries(taskId) {
   );
 }
 
-export async function addTimeEntry({ taskId, userId = 1, minutes, date, note = "" }) {
+export async function addTimeEntry({ taskId, userId = 1, minutes, wastedMinutes = 0, date, note = "" }) {
   const db = await getDb();
+  const totalMins = Math.max(1, Math.round(Number(minutes)));
+  const wasted = Math.max(0, Math.min(totalMins, Math.round(Number(wastedMinutes) || 0)));
   const res = await db.execute(
-    `INSERT INTO time_entries (task_id, user_id, minutes, date, note)
-     VALUES ($1, $2, $3, $4, $5)`,
-    [taskId, userId, minutes, date, note.trim()]
+    `INSERT INTO time_entries (task_id, user_id, minutes, wasted_minutes, date, note)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [taskId, userId, totalMins, wasted, date, note.trim()]
   );
   return res.lastInsertId;
 }
 
-export async function updateTimeEntry(id, { minutes, date, note }) {
+export async function updateTimeEntry(id, { minutes, wastedMinutes, date, note }) {
   const db = await getDb();
   const sets = [];
   const params = [];
-  if (minutes !== undefined) {
-    params.push(Math.max(1, Math.round(Number(minutes))));
+  const hasMinutes = minutes !== undefined;
+  const hasWasted = wastedMinutes !== undefined;
+  let totalMins = null;
+
+  if (hasMinutes) {
+    totalMins = Math.max(1, Math.round(Number(minutes)));
+    params.push(totalMins);
     sets.push(`minutes = $${params.length}`);
+    if (!hasWasted) {
+      sets.push(`wasted_minutes = MIN(COALESCE(wasted_minutes, 0), $${params.length})`);
+    }
+  }
+  if (hasWasted) {
+    const rawWasted = Math.max(0, Math.round(Number(wastedMinutes) || 0));
+    if (totalMins !== null) {
+      params.push(Math.min(totalMins, rawWasted));
+      sets.push(`wasted_minutes = $${params.length}`);
+    } else {
+      params.push(rawWasted);
+      sets.push(`wasted_minutes = MIN($${params.length}, minutes)`);
+    }
   }
   if (date !== undefined) {
     params.push(date);
@@ -432,7 +456,7 @@ export async function listMyTasks(userId = 1) {
             u.name AS assignee_name,
             p.name AS project_name,
             p.color AS project_color,
-            COALESCE((SELECT SUM(te.minutes) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
+            COALESCE((SELECT SUM(${EFFECTIVE_MINUTES_SQL}) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
      FROM tasks t
      JOIN projects p ON p.id = t.project_id
      LEFT JOIN users u ON u.id = t.assignee_id
@@ -496,7 +520,7 @@ export async function getAnalytics({ scope = "all", dateFrom = "", dateTo = "" }
   }
 
   const byProjectPromise = db.select(
-    `SELECT p.id, p.name, p.color, COALESCE(SUM(te.minutes), 0) AS minutes
+    `SELECT p.id, p.name, p.color, COALESCE(SUM(${EFFECTIVE_MINUTES_SQL}), 0) AS minutes
      FROM projects p
      LEFT JOIN tasks t ON t.project_id = p.id
      LEFT JOIN time_entries te ON ${projJoinConds.join(" AND ")}
@@ -506,15 +530,16 @@ export async function getAnalytics({ scope = "all", dateFrom = "", dateTo = "" }
     projParams
   );
 
-  // 2. Horas por persona (GROUP BY en SQL)
+  // 2. Horas efectivas por persona (GROUP BY en SQL)
   const byUserPromise = db.select(
-    `SELECT u.name AS name, SUM(te.minutes) AS minutes
+    `SELECT u.name AS name, SUM(${EFFECTIVE_MINUTES_SQL}) AS minutes
      FROM time_entries te
      JOIN tasks t ON t.id = te.task_id
      JOIN projects p ON p.id = t.project_id
      LEFT JOIN users u ON u.id = te.user_id
      ${teWhereSql}
      GROUP BY te.user_id, u.name
+     HAVING SUM(${EFFECTIVE_MINUTES_SQL}) > 0
      ORDER BY minutes DESC, name ASC`,
     teParams
   );
@@ -537,14 +562,15 @@ export async function getAnalytics({ scope = "all", dateFrom = "", dateTo = "" }
     statusParams
   );
 
-  // 4. Tareas con mas tiempo (GROUP BY en SQL)
+  // 4. Tareas con mas tiempo efectivo (GROUP BY en SQL)
   const topTasksPromise = db.select(
-    `SELECT t.id, t.title, p.name AS project_name, p.color AS project_color, SUM(te.minutes) AS minutes
+    `SELECT t.id, t.title, p.name AS project_name, p.color AS project_color, SUM(${EFFECTIVE_MINUTES_SQL}) AS minutes
      FROM time_entries te
      JOIN tasks t ON t.id = te.task_id
      JOIN projects p ON p.id = t.project_id
      ${teWhereSql}
      GROUP BY t.id, t.title, p.name, p.color
+     HAVING SUM(${EFFECTIVE_MINUTES_SQL}) > 0
      ORDER BY minutes DESC, t.id DESC
      LIMIT 8`,
     teParams
@@ -589,7 +615,7 @@ export async function getGanttTasks({ scope = "all" } = {}) {
             t.start_date, t.due_date, t.created_at, t.assignee_id,
             u.name AS assignee_name,
             p.name AS project_name, p.color AS project_color,
-            COALESCE((SELECT SUM(te.minutes) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
+            COALESCE((SELECT SUM(${EFFECTIVE_MINUTES_SQL}) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
      FROM tasks t
      JOIN projects p ON p.id = t.project_id
      LEFT JOIN users u ON u.id = t.assignee_id
@@ -618,7 +644,9 @@ export async function getWeeklyTimeEntries({ scope = "all", weekStart, weekEnd }
   }
 
   return db.select(
-    `SELECT te.id, te.task_id, te.date, te.minutes, te.note,
+    `SELECT te.id, te.task_id, te.date, te.minutes,
+            COALESCE(te.wasted_minutes, 0) AS wasted_minutes,
+            te.note,
             u.name AS user_name,
             t.title AS task_title, t.status AS task_status, t.project_id,
             p.name AS project_name, p.color AS project_color

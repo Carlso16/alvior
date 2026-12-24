@@ -14,6 +14,7 @@ import {
 import { getPriorities, getStatuses, t } from "../i18n/index.js";
 import {
   addUser,
+  editTimeEntry,
   logTime,
   patchTask,
   removeTask,
@@ -29,16 +30,27 @@ import {
 } from "../utils/checklist.js";
 import { dueCountdown, esc, fmtBytes, fmtElapsed, fmtMinutes } from "../utils/format.js";
 import { icons, priorityIcon } from "../utils/icons.js";
-import { openConfirmModal, openPreviewModal, openQuickUserModal } from "./modals.js";
+import {
+  bindTimeEfficiencyControls,
+  calcEffectiveMinutes,
+  calcEfficiencyPct,
+} from "../utils/time-efficiency.js";
+import {
+  openConfirmModal,
+  openPreviewModal,
+  openQuickUserModal,
+  openTimeEntryModal,
+} from "./modals.js";
 
 let renderToken = 0;
 let showTimeHistory = false;
+let showTimeEfficiency = false;
 let checklistOpen = false;
 let focusChecklistInputAfterRender = false;
 let checklistResizeObserver = null;
 let drawerCache = {
   taskId: null,
-  totalMinutes: null,
+  timeVersion: null,
   timeEntries: null,
   attachments: null,
   comments: null,
@@ -85,7 +97,7 @@ function resetDrawerCache() {
   for (const url of drawerCache.thumbMap.values()) URL.revokeObjectURL(url);
   drawerCache = {
     taskId: null,
-    totalMinutes: null,
+    timeVersion: null,
     timeEntries: null,
     attachments: null,
     comments: null,
@@ -351,7 +363,7 @@ function renderCommentsSection(container, comments, reload) {
   });
 }
 
-function renderTimeSection(container, entries) {
+function renderTimeSection(container, entries, task, project) {
   const wrap = container.querySelector("#dr-time-history-wrap");
   if (!wrap) return;
 
@@ -367,18 +379,39 @@ function renderTimeSection(container, entries) {
     </button>
     <div id="dr-time-entries" class="time-history-list" ${showTimeHistory ? "" : "hidden"}>
       ${entries
-        .map(
-          (e) => `
+        .map((e) => {
+          const rawMins = Number(e.minutes || 0);
+          const wasted = Number(e.wasted_minutes || 0);
+          const effMins = calcEffectiveMinutes(rawMins, wasted);
+          const pct = calcEfficiencyPct(rawMins, wasted);
+          const breakdown =
+            wasted > 0
+              ? t("drawer.timeBreakdown", {
+                  effective: fmtMinutes(effMins),
+                  total: fmtMinutes(rawMins),
+                  wasted: fmtMinutes(wasted),
+                  pct,
+                })
+              : "";
+          return `
         <div class="time-row">
           <span class="time-meta">
             <span class="m">${esc(e.date)}</span>
             <b>${esc(e.user_name || "Yo")}</b>
-            <span class="time-dur">${fmtMinutes(e.minutes)}</span>
+            <span class="time-dur" ${breakdown ? `title="${esc(breakdown)}"` : ""}>${fmtMinutes(effMins)}</span>
+            ${
+              wasted > 0
+                ? `<span class="time-eff-badge ${effMins === 0 ? "is-zero" : ""}" title="${esc(breakdown)}">${pct}%</span>`
+                : ""
+            }
             ${e.note ? `<span class="m time-note">${esc(e.note)}</span>` : ""}
           </span>
-          <button type="button" class="icon-btn is-del" data-del-time="${e.id}" title="${t("drawer.deleteTime")}" aria-label="${t("drawer.deleteTimeAria")}">${icons.close}</button>
-        </div>`
-        )
+          <span class="time-row-acts">
+            <button type="button" class="icon-btn" data-edit-time="${e.id}" title="${t("drawer.editTime")}" aria-label="${t("drawer.editTime")}">${icons.edit}</button>
+            <button type="button" class="icon-btn is-del" data-del-time="${e.id}" title="${t("drawer.deleteTime")}" aria-label="${t("drawer.deleteTimeAria")}">${icons.close}</button>
+          </span>
+        </div>`;
+        })
         .join("")}
     </div>
   `;
@@ -386,12 +419,30 @@ function renderTimeSection(container, entries) {
   wrap.querySelector("#dr-time-history-toggle").addEventListener("click", (e) => {
     e.stopPropagation();
     showTimeHistory = !showTimeHistory;
-    renderTimeSection(container, entries);
+    renderTimeSection(container, entries, task, project);
+  });
+
+  wrap.querySelectorAll("[data-edit-time]").forEach((btn) => {
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const entry = entries.find((item) => item.id === Number(btn.dataset.editTime));
+      if (!entry) return;
+      openTimeEntryModal({
+        taskTitle: task?.title || "",
+        projectName: project?.name || "",
+        projectColor: project?.color || "var(--ac)",
+        initialMinutes: entry.minutes,
+        initialWastedMinutes: entry.wasted_minutes || 0,
+        initialDate: entry.date,
+        initialNote: entry.note || "",
+        onSave: (patch) => editTimeEntry(entry.id, patch),
+      });
+    });
   });
 
   wrap.querySelectorAll("[data-del-time]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      drawerCache.totalMinutes = null;
+      drawerCache.timeVersion = null;
       await removeTimeEntry(Number(btn.dataset.delTime));
     });
   });
@@ -650,6 +701,7 @@ export function renderTaskDrawer() {
 
   if (!task) {
     resetDrawerCache();
+    showTimeEfficiency = false;
     checklistOpen = false;
     focusChecklistInputAfterRender = false;
     drawer.hidden = true;
@@ -663,6 +715,7 @@ export function renderTaskDrawer() {
     resetDrawerCache();
     drawerCache.taskId = task.id;
     showTimeHistory = false;
+    showTimeEfficiency = false;
     checklistOpen = false;
     focusChecklistInputAfterRender = false;
   }
@@ -728,17 +781,51 @@ export function renderTaskDrawer() {
         }
       </button>
     </div>
-    <div class="time-entry-bar">
-      <label class="unit-input" title="${t("drawer.hours")}">
-        <input id="dr-time-hours" type="number" min="0" max="999" placeholder="0" autocomplete="off" aria-label="${t("drawer.hours")}" />
-        <span>h</span>
-      </label>
-      <label class="unit-input" title="${t("drawer.minutes")}">
-        <input id="dr-time-min" type="number" min="0" max="59" placeholder="0" autocomplete="off" aria-label="${t("drawer.minutes")}" />
-        <span>m</span>
-      </label>
-      <input id="dr-time-note" class="time-note-input" placeholder="${t("drawer.notePlaceholder")}" aria-label="${t("drawer.noteAria")}" autocomplete="off" />
-      <button type="button" id="dr-time-add" class="pri">${t("common.add")}</button>
+    <div id="dr-time-composer" class="time-composer ${showTimeEfficiency ? "is-open" : ""}">
+      <div class="time-entry-bar">
+        <label class="unit-input" title="${t("drawer.hours")}">
+          <input id="dr-time-hours" type="number" min="0" max="999" inputmode="numeric" placeholder="0" autocomplete="off" aria-label="${t("drawer.hours")}" />
+          <span>h</span>
+        </label>
+        <label class="unit-input" title="${t("drawer.minutes")}">
+          <input id="dr-time-min" type="number" min="0" max="59" inputmode="numeric" placeholder="0" autocomplete="off" aria-label="${t("drawer.minutes")}" />
+          <span>m</span>
+        </label>
+        <input id="dr-time-note" class="time-note-input" placeholder="${t("drawer.notePlaceholder")}" aria-label="${t("drawer.noteAria")}" autocomplete="off" />
+        <button type="button" id="dr-time-add" class="pri">${t("common.add")}</button>
+      </div>
+      <div class="time-eff-meter" aria-hidden="true">
+        <span id="dr-time-meter-eff" class="time-eff-meter-ok"></span>
+        <span id="dr-time-meter-wasted" class="time-eff-meter-lost"></span>
+      </div>
+      <button type="button" id="dr-time-eff-toggle" class="time-eff-toggle" aria-expanded="${showTimeEfficiency}" aria-controls="dr-time-eff-panel">
+        <span class="time-eff-toggle-left">
+          <span class="gh-chev" aria-hidden="true">${icons.chevron}</span>
+          <span>${t("drawer.effToggle")}</span>
+        </span>
+        <span id="dr-time-eff-chip" class="time-eff-chip" hidden></span>
+      </button>
+      <div id="dr-time-eff-panel" class="time-eff-row" ${showTimeEfficiency ? "" : "hidden"}>
+        <div class="time-eff-field">
+          <label for="dr-time-wasted" class="time-eff-label">${t("drawer.wastedTime")}</label>
+          <label class="unit-input unit-input-sm" title="${t("drawer.wastedTimeTitle")}">
+            <input id="dr-time-wasted" type="number" min="0" max="99999" inputmode="numeric" placeholder="0" autocomplete="off" aria-label="${t("drawer.wastedTimeTitle")}" />
+            <span>m</span>
+          </label>
+        </div>
+        <span class="time-eff-link" aria-hidden="true">${icons.swapHoriz}</span>
+        <div class="time-eff-field">
+          <label for="dr-time-pct" class="time-eff-label">${t("drawer.efficiency")}</label>
+          <label class="unit-input unit-input-sm" title="${t("drawer.efficiencyTitle")}">
+            <input id="dr-time-pct" type="number" min="0" max="100" inputmode="numeric" placeholder="100" autocomplete="off" aria-label="${t("drawer.efficiencyTitle")}" />
+            <span>%</span>
+          </label>
+        </div>
+        <div class="time-eff-summary">
+          <span class="time-eff-label">${t("drawer.effective")}</span>
+          <span id="dr-time-effective" class="time-eff-val">—</span>
+        </div>
+      </div>
     </div>
     <div id="dr-time-history-wrap"></div>
 
@@ -813,8 +900,8 @@ export function renderTaskDrawer() {
     const entries = await listTimeEntries(task.id);
     if (token !== renderToken) return;
     drawerCache.timeEntries = entries;
-    drawerCache.totalMinutes = task.total_minutes;
-    renderTimeSection(drawer, entries);
+    drawerCache.timeVersion = store.timeVersion;
+    renderTimeSection(drawer, entries, task, project);
   };
 
   const reloadAttachments = async () => {
@@ -836,10 +923,10 @@ export function renderTaskDrawer() {
       isSameTask && drawerCache.timeEntries && drawerCache.attachments && drawerCache.comments;
 
     if (hasWarmCache) {
-      renderTimeSection(drawer, drawerCache.timeEntries);
+      renderTimeSection(drawer, drawerCache.timeEntries, task, project);
       renderAttachmentsSection(drawer, drawerCache.attachments, reloadAttachments, token);
       renderCommentsSection(drawer, drawerCache.comments, reloadComments);
-      if (drawerCache.totalMinutes !== task.total_minutes) {
+      if (drawerCache.timeVersion !== store.timeVersion) {
         await reloadTime();
       }
       return;
@@ -852,38 +939,67 @@ export function renderTaskDrawer() {
     ]);
     if (token !== renderToken) return;
     drawerCache.timeEntries = timeEntries;
-    drawerCache.totalMinutes = task.total_minutes;
+    drawerCache.timeVersion = store.timeVersion;
     drawerCache.attachments = attachments;
     drawerCache.comments = comments;
-    renderTimeSection(drawer, timeEntries);
+    renderTimeSection(drawer, timeEntries, task, project);
     renderAttachmentsSection(drawer, attachments, reloadAttachments, token);
     renderCommentsSection(drawer, comments, reloadComments);
   };
 
+  const timeComposer = drawer.querySelector("#dr-time-composer");
+  const effToggleBtn = drawer.querySelector("#dr-time-eff-toggle");
+  const effPanel = drawer.querySelector("#dr-time-eff-panel");
   const hoursInput = drawer.querySelector("#dr-time-hours");
   const minInput = drawer.querySelector("#dr-time-min");
+  const wastedInput = drawer.querySelector("#dr-time-wasted");
+  const pctInput = drawer.querySelector("#dr-time-pct");
   const noteInput = drawer.querySelector("#dr-time-note");
+  const effCtrl = bindTimeEfficiencyControls({
+    hoursInput,
+    minsInput: minInput,
+    wastedInput,
+    pctInput,
+    effectiveEl: drawer.querySelector("#dr-time-effective"),
+    summaryBadgeEl: drawer.querySelector("#dr-time-eff-chip"),
+    meterEffectiveEl: drawer.querySelector("#dr-time-meter-eff"),
+    meterWastedEl: drawer.querySelector("#dr-time-meter-wasted"),
+    containerEl: timeComposer,
+  });
+
+  effToggleBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    showTimeEfficiency = !showTimeEfficiency;
+    timeComposer.classList.toggle("is-open", showTimeEfficiency);
+    effToggleBtn.setAttribute("aria-expanded", String(showTimeEfficiency));
+    effPanel.hidden = !showTimeEfficiency;
+    if (showTimeEfficiency) wastedInput.focus();
+  });
+
   const submitTime = async () => {
-    const hours = Math.max(0, Number(hoursInput.value) || 0);
-    const mins = Math.max(0, Number(minInput.value) || 0);
-    const total = Math.round(hours * 60 + mins);
-    if (total < 1) return;
+    const { totalMinutes, wastedMinutes } = effCtrl.getValues();
+    if (totalMinutes < 1) return;
     const note = noteInput.value;
     hoursInput.value = "";
     minInput.value = "";
     noteInput.value = "";
-    drawerCache.totalMinutes = null;
-    await logTime(task.id, total, note);
+    effCtrl.reset();
+    showTimeEfficiency = false;
+    timeComposer.classList.remove("is-open");
+    effToggleBtn.setAttribute("aria-expanded", "false");
+    effPanel.hidden = true;
+    drawerCache.timeVersion = null;
+    await logTime(task.id, totalMinutes, note, wastedMinutes);
   };
   drawer.querySelector("#dr-time-add").addEventListener("click", submitTime);
-  [hoursInput, minInput, noteInput].forEach((el) => {
+  [hoursInput, minInput, wastedInput, pctInput, noteInput].forEach((el) => {
     el.addEventListener("keydown", (e) => {
       if (e.key === "Enter") submitTime();
     });
   });
 
   drawer.querySelector("#dr-timer-btn").addEventListener("click", async () => {
-    drawerCache.totalMinutes = null;
+    drawerCache.timeVersion = null;
     await toggleTimer(task.id, noteInput.value);
   });
 

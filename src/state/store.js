@@ -80,6 +80,7 @@ export const store = {
   users: [],
   tasks: [],
   activeTimer: null,
+  timeVersion: 0,
   analyticsFilter: {
     tab: "overview", // "overview" | "gantt" | "week"
     scope: "all", // "all" | "folder:<id>" | "project:<id>"
@@ -413,6 +414,7 @@ export async function reloadAfterRestore() {
   store.selectedTaskId = null;
   store.focusedFolderId = null;
   store.collapsedFolders.clear();
+  store.timeVersion += 1;
   store.analyticsFilter = {
     tab: "overview",
     scope: "all",
@@ -425,20 +427,26 @@ export async function reloadAfterRestore() {
   await initStore();
 }
 
-export async function logTime(taskId, minutes, note = "") {
+export async function logTime(taskId, minutes, note = "", wastedMinutes = 0) {
   const mins = Math.round(Number(minutes));
   if (!Number.isFinite(mins) || mins < 1) return;
-  await addTimeEntry({ taskId, userId: 1, minutes: mins, date: today(), note });
+  const wasted = Math.max(0, Math.min(mins, Math.round(Number(wastedMinutes) || 0)));
+  await addTimeEntry({ taskId, userId: 1, minutes: mins, wastedMinutes: wasted, date: today(), note });
+  store.timeVersion += 1;
   await refreshCurrentTasks();
   notify();
 }
 
-export async function editTimeEntry(entryId, { minutes, date, note }) {
+export async function editTimeEntry(entryId, { minutes, wastedMinutes, date, note }) {
   const patch = {};
   if (minutes !== undefined) {
     const mins = Math.round(Number(minutes));
     if (!Number.isFinite(mins) || mins < 1) return;
     patch.minutes = mins;
+  }
+  if (wastedMinutes !== undefined) {
+    const wasted = Math.max(0, Math.round(Number(wastedMinutes) || 0));
+    patch.wastedMinutes = patch.minutes !== undefined ? Math.min(patch.minutes, wasted) : wasted;
   }
   if (date !== undefined && date) {
     patch.date = date;
@@ -447,12 +455,14 @@ export async function editTimeEntry(entryId, { minutes, date, note }) {
     patch.note = note;
   }
   await updateTimeEntry(entryId, patch);
+  store.timeVersion += 1;
   await refreshCurrentTasks();
   notify();
 }
 
 export async function removeTimeEntry(entryId) {
   await deleteTimeEntry(entryId);
+  store.timeVersion += 1;
   await refreshCurrentTasks();
   notify();
 }
@@ -466,11 +476,13 @@ async function persistStopTimer(note = "Timer") {
     taskId: current.task_id,
     userId: current.user_id ?? 1,
     minutes,
+    wastedMinutes: 0,
     date: today(),
     note: note.trim() || "Timer",
   });
   await clearActiveTimer();
   store.activeTimer = null;
+  store.timeVersion += 1;
 }
 
 export async function stopActiveTimer(note = "Timer") {
