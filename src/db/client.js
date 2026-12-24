@@ -252,6 +252,24 @@ export async function listTasksByProject(projectId) {
   );
 }
 
+export async function listTasksByFolder(folderId) {
+  const db = await getDb();
+  return db.select(
+    `SELECT t.id, t.project_id, t.title, t.description, t.status, t.priority,
+            t.assignee_id, t.start_date, t.due_date, t.position, t.created_at,
+            u.name AS assignee_name,
+            p.name AS project_name,
+            p.color AS project_color,
+            COALESCE((SELECT SUM(${EFFECTIVE_MINUTES_SQL}) FROM time_entries te WHERE te.task_id = t.id), 0) AS total_minutes
+     FROM tasks t
+     JOIN projects p ON p.id = t.project_id
+     LEFT JOIN users u ON u.id = t.assignee_id
+     WHERE p.folder_id = $1
+     ORDER BY t.status ASC, p.position ASC, t.position ASC, t.id DESC`,
+    [folderId]
+  );
+}
+
 export async function getTaskById(taskId) {
   const db = await getDb();
   const rows = await db.select(
@@ -452,8 +470,20 @@ export async function clearActiveTimer() {
   await db.execute(`DELETE FROM active_timer WHERE id = 1`);
 }
 
-export async function listMyTasks(userId = 1) {
+export async function listMyTasks(userId = 1, scope = "all") {
   const db = await getDb();
+  const { type, id } = parseScopeFilter(scope);
+  const where = ["t.assignee_id = $1"];
+  const params = [userId];
+
+  if (type === "project") {
+    params.push(id);
+    where.push(`t.project_id = $${params.length}`);
+  } else if (type === "folder") {
+    params.push(id);
+    where.push(`p.folder_id = $${params.length}`);
+  }
+
   return db.select(
     `SELECT t.id, t.project_id, t.title, t.description, t.status, t.priority,
             t.assignee_id, t.start_date, t.due_date, t.position, t.created_at,
@@ -464,9 +494,9 @@ export async function listMyTasks(userId = 1) {
      FROM tasks t
      JOIN projects p ON p.id = t.project_id
      LEFT JOIN users u ON u.id = t.assignee_id
-     WHERE t.assignee_id = $1
+     WHERE ${where.join(" AND ")}
      ORDER BY t.status ASC, t.due_date IS NULL ASC, t.due_date ASC, t.id DESC`,
-    [userId]
+    params
   );
 }
 

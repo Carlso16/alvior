@@ -10,8 +10,14 @@ import {
   renderSidebar,
   syncTrayLocale,
 } from "./components/sidebar.js";
+import { closeAnyScopeSelect } from "./components/scope-select.js";
 import { renderTaskDrawer } from "./components/task-drawer.js";
-import { cleanupVirtualList, renderMyTasksView, renderProjectView } from "./components/task-list.js";
+import {
+  cleanupVirtualList,
+  renderFolderView,
+  renderMyTasksView,
+  renderProjectView,
+} from "./components/task-list.js";
 import { onLangChange, t } from "./i18n/index.js";
 import {
   initStore,
@@ -59,12 +65,15 @@ function syncLandmarks() {
 }
 
 function render() {
+  closeAnyScopeSelect();
   syncLandmarks();
   renderSidebar();
   const main = document.getElementById("mn");
 
   if (store.view === "mine") {
     renderMyTasksView(main);
+  } else if (store.view === "folder") {
+    renderFolderView(main);
   } else if (store.view === "stats") {
     cleanupVirtualList();
     renderAnalyticsView(main);
@@ -101,9 +110,9 @@ function isInteractiveInput(el) {
 function resolveDeleteTarget() {
   const active = document.activeElement instanceof Element ? document.activeElement : null;
 
-  const folderEl = active?.closest("[data-toggle-folder]");
+  const folderEl = active?.closest("[data-folder-id]");
   if (folderEl) {
-    const folder = store.folders.find((f) => f.id === Number(folderEl.dataset.toggleFolder));
+    const folder = store.folders.find((f) => f.id === Number(folderEl.dataset.folderId));
     if (folder) return { kind: "folder", item: folder };
   }
 
@@ -126,6 +135,11 @@ function resolveDeleteTarget() {
 
   if (store.focusedFolderId != null) {
     const folder = store.folders.find((f) => f.id === store.focusedFolderId);
+    if (folder) return { kind: "folder", item: folder };
+  }
+
+  if (store.view === "folder" && store.activeFolderId != null) {
+    const folder = store.folders.find((f) => f.id === store.activeFolderId);
     if (folder) return { kind: "folder", item: folder };
   }
 
@@ -154,6 +168,8 @@ const DRAWER_KEEP_OPEN_SELECTOR = [
   "[data-toggle-status]",
   ".an-tabs",
   ".filter-bar",
+  ".list-toolbar",
+  ".folder-proj-strip",
   "[data-gantt-group]",
   "[data-gantt-jump]",
   "#gantt-unsched-toggle",
@@ -161,7 +177,7 @@ const DRAWER_KEEP_OPEN_SELECTOR = [
   ".add",
   ".timer-pill",
   ".tools",
-  "[data-toggle-folder]",
+  "[data-toggle-folder-collapse]",
   ".sb-section-acts",
   ".nav-act",
 ].join(", ");
@@ -235,7 +251,7 @@ document.addEventListener("click", (e) => {
   if (
     store.focusedFolderId != null &&
     target.isConnected &&
-    !target.closest("[data-toggle-folder]") &&
+    !target.closest("[data-folder-id]") &&
     !target.closest("#modal-root")
   ) {
     setFocusedFolder(null);

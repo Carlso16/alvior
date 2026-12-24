@@ -6,6 +6,7 @@ import { esc, fmtMinutes, today } from "../utils/format.js";
 import { icons } from "../utils/icons.js";
 import { getGanttStep, renderGanttView } from "./analytics-gantt.js";
 import { renderWeeklyView } from "./analytics-week.js";
+import { bindScopeSelect, renderScopeSelect } from "./scope-select.js";
 
 let analyticsToken = 0;
 
@@ -18,85 +19,6 @@ function daysAgo(n) {
 function firstOfMonth() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
-}
-
-function resolveScopeTrigger(scope) {
-  if (scope.startsWith("folder:")) {
-    const id = Number(scope.slice(7));
-    const folder = store.folders.find((f) => f.id === id);
-    if (folder) {
-      return `<span class="folder-ic" style="color:${esc(folder.color || "var(--mu)")}">${icons.folder}</span><span>${esc(folder.name)}</span>`;
-    }
-  } else if (scope.startsWith("project:")) {
-    const id = Number(scope.slice(8));
-    const proj = store.projects.find((p) => p.id === id);
-    if (proj) {
-      return `<i class="dot" style="background:${esc(proj.color)}"></i><span>${esc(proj.name)}</span>`;
-    }
-  }
-  return `<span>${t("analytics.allProjects")}</span>`;
-}
-
-function renderScopeTreeMenu(currentScope) {
-  const rootProjects = store.projects.filter((p) => !p.folder_id);
-
-  const folderItems = store.folders
-    .map((f) => {
-      const children = store.projects.filter((p) => p.folder_id === f.id);
-      const fVal = `folder:${f.id}`;
-      const fSel = currentScope === fVal;
-      return `
-        <div class="tree-group">
-          <button type="button" role="option" aria-selected="${fSel}" class="tree-opt tree-folder ${fSel ? "is-selected" : ""}" data-scope-opt="${fVal}">
-            <span class="folder-ic" style="color:${esc(f.color || "var(--mu)")}">${icons.folder}</span>
-            <span class="tree-label">${esc(f.name)}</span>
-            <span class="tree-meta">${children.length}</span>
-          </button>
-          ${
-            children.length > 0
-              ? `<div class="tree-branch">
-                  ${children
-                    .map((p) => {
-                      const pVal = `project:${p.id}`;
-                      const pSel = currentScope === pVal;
-                      return `
-                        <button type="button" role="option" aria-selected="${pSel}" class="tree-opt ${pSel ? "is-selected" : ""}" data-scope-opt="${pVal}">
-                          <i class="dot" style="background:${esc(p.color)}"></i>
-                          <span class="tree-label">${esc(p.name)}</span>
-                        </button>
-                      `;
-                    })
-                    .join("")}
-                </div>`
-              : ""
-          }
-        </div>
-      `;
-    })
-    .join("");
-
-  const rootItems = rootProjects
-    .map((p) => {
-      const pVal = `project:${p.id}`;
-      const pSel = currentScope === pVal;
-      return `
-        <button type="button" role="option" aria-selected="${pSel}" class="tree-opt ${pSel ? "is-selected" : ""}" data-scope-opt="${pVal}">
-          <i class="dot" style="background:${esc(p.color)}"></i>
-          <span class="tree-label">${esc(p.name)}</span>
-        </button>
-      `;
-    })
-    .join("");
-
-  const allSel = currentScope === "all";
-  return `
-    <button type="button" role="option" aria-selected="${allSel}" class="tree-opt ${allSel ? "is-selected" : ""}" data-scope-opt="all">
-      <span class="tree-label">${t("analytics.allProjects")}</span>
-    </button>
-    ${folderItems || rootItems ? `<div class="tree-sep"></div>` : ""}
-    ${folderItems}
-    ${rootItems}
-  `;
 }
 
 function renderBars(rows, { emptyText, defaultColor = "var(--ac)" } = {}) {
@@ -234,15 +156,7 @@ export function renderAnalyticsView(container) {
       </div>
     </div>
     <div class="filter-bar">
-      <div class="tree-select" id="an-scope-wrap">
-        <button type="button" id="an-scope-trigger" class="tree-trigger" aria-haspopup="listbox" aria-expanded="false" aria-label="${t("analytics.scopeAria")}">
-          <span class="tree-trigger-val">${resolveScopeTrigger(scope)}</span>
-          <span class="tree-caret">${icons.chevron}</span>
-        </button>
-        <div id="an-scope-menu" class="tree-menu" role="listbox" hidden>
-          ${renderScopeTreeMenu(scope)}
-        </div>
-      </div>
+      ${renderScopeSelect({ idPrefix: "an-scope", scope })}
       ${toolbarExtraHtml}
     </div>
     <div id="an-content"><p class="m">${t("common.loadingData")}</p></div>
@@ -255,75 +169,9 @@ export function renderAnalyticsView(container) {
     });
   });
 
-  const wrap = container.querySelector("#an-scope-wrap");
-  const trigger = container.querySelector("#an-scope-trigger");
-  const menu = container.querySelector("#an-scope-menu");
-  const options = [...menu.querySelectorAll("[data-scope-opt]")];
-
-  const closeMenu = (restoreFocus = false) => {
-    menu.hidden = true;
-    trigger.setAttribute("aria-expanded", "false");
-    document.removeEventListener("click", onOutsideClick);
-    document.removeEventListener("keydown", onEsc);
-    if (restoreFocus) trigger.focus();
-  };
-
-  const openMenu = () => {
-    menu.hidden = false;
-    trigger.setAttribute("aria-expanded", "true");
-    document.addEventListener("click", onOutsideClick);
-    document.addEventListener("keydown", onEsc);
-    const activeOpt = menu.querySelector('[aria-selected="true"]') || options[0];
-    if (activeOpt) activeOpt.focus();
-  };
-
-  const onOutsideClick = (e) => {
-    if (!wrap.contains(e.target)) closeMenu(false);
-  };
-
-  const onEsc = (e) => {
-    if (e.key === "Escape") {
-      e.preventDefault();
-      closeMenu(true);
-    }
-  };
-
-  trigger.addEventListener("click", (e) => {
-    e.stopPropagation();
-    if (menu.hidden) openMenu();
-    else closeMenu(false);
-  });
-
-  trigger.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      if (menu.hidden) openMenu();
-    }
-  });
-
-  menu.addEventListener("keydown", (e) => {
-    if (!options.length) return;
-    const idx = options.indexOf(document.activeElement);
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      options[(idx + 1) % options.length].focus();
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      options[(idx - 1 + options.length) % options.length].focus();
-    } else if (e.key === "Home") {
-      e.preventDefault();
-      options[0].focus();
-    } else if (e.key === "End") {
-      e.preventDefault();
-      options[options.length - 1].focus();
-    }
-  });
-
-  options.forEach((btn) => {
-    btn.addEventListener("click", () => {
-      closeMenu(true);
-      setAnalyticsFilter({ scope: btn.dataset.scopeOpt });
-    });
+  bindScopeSelect(container, {
+    idPrefix: "an-scope",
+    onChange: (nextScope) => setAnalyticsFilter({ scope: nextScope }),
   });
 
   if (tab === "gantt") {

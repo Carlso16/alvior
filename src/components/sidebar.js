@@ -16,6 +16,7 @@ import {
   removeProject,
   removeUser,
   reorderFolder,
+  selectFolder,
   selectProject,
   setView,
   stopActiveTimer,
@@ -309,12 +310,16 @@ function renderProjectNav(p) {
 function renderFolderBlock(folder) {
   const items = store.projects.filter((p) => p.folder_id === folder.id);
   const collapsed = store.collapsedFolders.has(folder.id);
-  const focused = store.focusedFolderId === folder.id;
+  const active = store.view === "folder" && store.activeFolderId === folder.id;
+  const focused = !active && store.focusedFolderId === folder.id;
+  const toggleLabel = collapsed ? t("nav.expandFolder") : t("nav.collapseFolder");
 
   return `
     <div class="folder-block ${collapsed ? "is-collapsed" : ""}" data-folder-drop="${folder.id}">
-      <div class="nav folder-row ${focused ? "is-focused" : ""}" data-toggle-folder="${folder.id}" role="button" tabindex="0" aria-expanded="${!collapsed}">
-        <span class="folder-chev">${icons.chevron}</span>
+      <div class="nav folder-row ${active ? "on" : ""} ${focused ? "is-focused" : ""}" data-folder-id="${folder.id}" role="button" tabindex="0" ${active ? 'aria-current="page"' : ""}>
+        <button type="button" class="folder-chev-btn" data-toggle-folder-collapse="${folder.id}" aria-expanded="${!collapsed}" title="${toggleLabel}" aria-label="${toggleLabel} ${esc(folder.name)}">
+          <span class="folder-chev">${icons.chevron}</span>
+        </button>
         <span class="folder-ic" style="color:${esc(folder.color || "var(--mu)")}">${icons.folder}</span>
         <span class="nav-label">${esc(folder.name)}</span>
         <span class="folder-count">${items.length}</span>
@@ -428,24 +433,38 @@ export function renderSidebar() {
     });
   });
 
-  el.querySelectorAll("[data-toggle-folder]").forEach((row) => {
-    const folderId = Number(row.dataset.toggleFolder);
+  el.querySelectorAll("[data-toggle-folder-collapse]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleFolderCollapsed(Number(btn.dataset.toggleFolderCollapse));
+    });
+  });
+
+  el.querySelectorAll("[data-folder-id]").forEach((row) => {
+    const folderId = Number(row.dataset.folderId);
     const folder = store.folders.find((f) => f.id === folderId);
     const block = row.closest(".folder-block");
 
-    const toggle = (e) => {
+    const openFolder = (e) => {
+      if (e?.target instanceof Element && e.target.closest("button")) return;
       if (suppressNextClick) {
         suppressNextClick = false;
         e?.stopPropagation();
         return;
       }
-      toggleFolderCollapsed(folderId);
+      selectFolder(folderId);
     };
 
-    row.addEventListener("click", toggle);
+    row.addEventListener("click", openFolder);
     row.addEventListener("keydown", (e) => {
       if (e.target !== row) return;
       if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        selectFolder(folderId);
+      } else if (e.key === "ArrowRight" && store.collapsedFolders.has(folderId)) {
+        e.preventDefault();
+        toggleFolderCollapsed(folderId);
+      } else if (e.key === "ArrowLeft" && !store.collapsedFolders.has(folderId)) {
         e.preventDefault();
         toggleFolderCollapsed(folderId);
       }

@@ -15,6 +15,7 @@ import {
   listFolders,
   listMyTasks,
   listProjects,
+  listTasksByFolder,
   listTasksByProject,
   listUsers,
   moveProjectToFolder,
@@ -68,8 +69,11 @@ export function defaultDirFor(by) {
 }
 
 export const store = {
-  view: "project", // "project" | "mine" | "stats"
+  view: "project", // "project" | "folder" | "mine" | "stats"
   activeProjectId: null,
+  activeFolderId: null,
+  folderProjectFilterId: null, // null = all projects inside activeFolderId
+  mineScope: "all", // "all" | "folder:<id>" | "project:<id>"
   selectedTaskId: null,
   focusedFolderId: null,
   collapsedStatuses: loadCollapsedStatuses(),
@@ -104,7 +108,9 @@ export function notify() {
 
 async function refreshCurrentTasks() {
   if (store.view === "mine") {
-    store.tasks = await listMyTasks(1);
+    store.tasks = await listMyTasks(1, store.mineScope);
+  } else if (store.view === "folder" && store.activeFolderId) {
+    store.tasks = await listTasksByFolder(store.activeFolderId);
   } else if (store.view === "project" && store.activeProjectId) {
     store.tasks = await listTasksByProject(store.activeProjectId);
   } else if (store.view === "stats" && store.selectedTaskId != null) {
@@ -138,14 +144,53 @@ export async function initStore() {
 export async function selectProject(projectId) {
   store.view = "project";
   store.activeProjectId = projectId;
+  store.activeFolderId = null;
+  store.folderProjectFilterId = null;
   store.selectedTaskId = null;
   store.focusedFolderId = null;
   store.tasks = await listTasksByProject(projectId);
   notify();
 }
 
+export async function selectFolder(folderId) {
+  store.view = "folder";
+  store.activeFolderId = folderId;
+  store.folderProjectFilterId = null;
+  store.selectedTaskId = null;
+  store.focusedFolderId = folderId;
+  store.tasks = await listTasksByFolder(folderId);
+  notify();
+}
+
+export function setFolderProjectFilter(projectId) {
+  const next = projectId == null ? null : Number(projectId);
+  store.folderProjectFilterId = store.folderProjectFilterId === next ? null : next;
+  if (store.selectedTaskId != null && store.folderProjectFilterId != null) {
+    const sel = store.tasks.find((t) => t.id === store.selectedTaskId);
+    if (!sel || sel.project_id !== store.folderProjectFilterId) {
+      store.selectedTaskId = null;
+    }
+  }
+  notify();
+}
+
+export async function setMineScope(scope) {
+  store.mineScope = scope || "all";
+  if (store.view === "mine") {
+    store.tasks = await listMyTasks(1, store.mineScope);
+    if (store.selectedTaskId != null && !store.tasks.some((t) => t.id === store.selectedTaskId)) {
+      store.selectedTaskId = null;
+    }
+  }
+  notify();
+}
+
 export async function setView(view) {
   store.view = view;
+  if (view !== "folder") {
+    store.activeFolderId = null;
+    store.folderProjectFilterId = null;
+  }
   store.selectedTaskId = null;
   store.focusedFolderId = null;
   await refreshCurrentTasks();
@@ -265,9 +310,26 @@ export async function removeFolder(id) {
   if (store.analyticsFilter.scope === `folder:${id}`) {
     store.analyticsFilter.scope = "all";
   }
+  if (store.mineScope === `folder:${id}`) {
+    store.mineScope = "all";
+  }
   const [folders, projects] = await Promise.all([listFolders(), listProjects()]);
   store.folders = folders;
   store.projects = projects;
+  if (store.view === "folder" && store.activeFolderId === id) {
+    store.activeFolderId = null;
+    store.folderProjectFilterId = null;
+    store.selectedTaskId = null;
+    if (projects.length > 0) {
+      store.view = "project";
+      store.activeProjectId = projects[0].id;
+    } else {
+      store.view = "mine";
+    }
+  }
+  if (store.view === "mine" || store.view === "project" || store.view === "folder") {
+    await refreshCurrentTasks();
+  }
   notify();
 }
 
@@ -291,7 +353,13 @@ export async function addProject(name, color, folderId = null, sourceId = null) 
 export async function editProject(id, data) {
   await updateProject(id, data);
   store.projects = await listProjects();
-  if (store.view === "mine") await refreshCurrentTasks();
+  if (store.view === "folder" && store.folderProjectFilterId === id) {
+    const updated = store.projects.find((p) => p.id === id);
+    if (!updated || updated.folder_id !== store.activeFolderId) {
+      store.folderProjectFilterId = null;
+    }
+  }
+  if (store.view === "mine" || store.view === "folder") await refreshCurrentTasks();
   notify();
 }
 
@@ -301,6 +369,10 @@ export async function moveProject(id, folderId = null) {
   await moveProjectToFolder(id, folderId);
   store.projects = await listProjects();
   if (folderId) store.collapsedFolders.delete(folderId);
+  if (store.view === "folder" && store.folderProjectFilterId === id && folderId !== store.activeFolderId) {
+    store.folderProjectFilterId = null;
+  }
+  if (store.view === "folder" || store.view === "mine") await refreshCurrentTasks();
   notify();
 }
 
@@ -335,6 +407,10 @@ export async function placeProject(projectId, targetFolderId = null, targetIndex
   await placeProjectInOrder(destFid, nextDestIds, sourceRemaining, projectId);
   store.projects = await listProjects();
   if (destFid != null) store.collapsedFolders.delete(destFid);
+  if (store.view === "folder" && store.folderProjectFilterId === projectId && destFid !== store.activeFolderId) {
+    store.folderProjectFilterId = null;
+  }
+  if (store.view === "folder" || store.view === "mine") await refreshCurrentTasks();
   notify();
 }
 
@@ -344,6 +420,12 @@ export async function removeProject(id) {
   store.activeTimer = await getActiveTimer();
   if (store.analyticsFilter.scope === `project:${id}`) {
     store.analyticsFilter.scope = "all";
+  }
+  if (store.mineScope === `project:${id}`) {
+    store.mineScope = "all";
+  }
+  if (store.folderProjectFilterId === id) {
+    store.folderProjectFilterId = null;
   }
   if (store.activeProjectId === id) {
     store.activeProjectId = store.projects[0]?.id ?? null;
@@ -411,6 +493,9 @@ export async function removeUser(id) {
 export async function reloadAfterRestore() {
   store.view = "project";
   store.activeProjectId = null;
+  store.activeFolderId = null;
+  store.folderProjectFilterId = null;
+  store.mineScope = "all";
   store.selectedTaskId = null;
   store.focusedFolderId = null;
   store.collapsedFolders.clear();

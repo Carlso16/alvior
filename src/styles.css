@@ -238,7 +238,7 @@ aside h2 {
 }
 
 .folder-row {
-  gap: 7px;
+  gap: 6px;
   color: var(--mu);
   font-weight: 500;
   touch-action: none;
@@ -250,6 +250,36 @@ aside h2 {
 
 .folder-row .nav-label {
   color: var(--tx);
+}
+
+.folder-row.on .nav-label {
+  color: var(--ac);
+}
+
+.folder-chev-btn {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  margin-left: -4px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.folder-chev-btn:hover {
+  background: var(--hv);
+  color: var(--tx);
+}
+
+.folder-row.on .folder-chev-btn:hover {
+  background: var(--ac-soft);
+  color: var(--ac);
 }
 
 .folder-chev {
@@ -3040,12 +3070,90 @@ button.danger {
   border: 1px solid var(--danger-bd);
 }
 
-/* Task sort controls & checklist progress pill */
+/* Task sort controls, folder view & list toolbars */
 .page-head-right {
   display: inline-flex;
   align-items: center;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.folder-head-ic {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.folder-head-ic svg {
+  width: 19px;
+  height: 19px;
+}
+
+.list-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: -4px 0 16px;
+}
+
+.folder-proj-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.folder-proj-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--bd);
+  background: var(--sf);
+  color: var(--mu);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.folder-proj-pill:hover {
+  background: var(--hv);
+  color: var(--tx);
+}
+
+.folder-proj-pill.is-active {
+  background: var(--ac-soft);
+  border-color: var(--ac-bd);
+  color: var(--ac);
+}
+
+.folder-proj-pill.is-static {
+  cursor: default;
+  color: var(--tx);
+}
+
+.folder-proj-pill.is-static:hover {
+  background: var(--sf);
+}
+
+.folder-proj-count {
+  font-size: 11px;
+  opacity: 0.72;
+  font-variant-numeric: tabular-nums;
+}
+
+.add-proj-select {
+  width: auto;
+  max-width: 190px;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--tx);
+  background: var(--sf);
 }
 
 .sort-bar {

@@ -4,6 +4,8 @@ import {
   addTask,
   cycleTaskStatus,
   selectTask,
+  setFolderProjectFilter,
+  setMineScope,
   setTaskSort,
   store,
   toggleStatusCollapsed,
@@ -16,6 +18,7 @@ import { icons, priorityIcon } from "../utils/icons.js";
 import { sortTasks } from "../utils/task-sort.js";
 import { mountVirtualList, VIRTUAL_THRESHOLD } from "../utils/virtual-list.js";
 import { openProjectModal } from "./modals.js";
+import { bindScopeSelect, renderScopeSelect } from "./scope-select.js";
 
 let destroyVirtualList = null;
 
@@ -270,26 +273,175 @@ export function renderProjectView(container) {
   });
 }
 
-export function renderMyTasksView(container) {
+export function renderFolderView(container) {
   cleanupVirtualList();
-  const openCount = store.tasks.filter((tItem) => tItem.status !== 3).length;
-  const totalMinutes = store.tasks.reduce((sum, tItem) => sum + (tItem.total_minutes || 0), 0);
+  const folder = store.folders.find((f) => f.id === store.activeFolderId);
+  if (!folder) {
+    renderProjectView(container);
+    return;
+  }
+
+  const folderProjects = store.projects.filter((p) => p.folder_id === folder.id);
+  const folderIconHtml = `<span class="folder-head-ic" style="color:${esc(folder.color || "var(--mu)")}">${icons.folder}</span>`;
+
+  if (folderProjects.length === 0) {
+    container.innerHTML = `
+      <div class="page-head">
+        <h1>${folderIconHtml} ${esc(folder.name)}</h1>
+      </div>
+      <p class="m" style="margin-bottom:14px">${t("tasks.emptyFolderNoProjects")}</p>
+      <button type="button" id="empty-new-folder-project" class="pri">${t("tasks.newProjectBtn")}</button>
+    `;
+    container.querySelector("#empty-new-folder-project").addEventListener("click", () => {
+      openProjectModal({
+        title: t("nav.newProject"),
+        initialFolderId: folder.id,
+        folders: store.folders,
+        onSave: ({ name, color, folderId }) => addProject(name, color, folderId),
+      });
+    });
+    return;
+  }
+
+  const activeFilterId = folderProjects.some((p) => p.id === store.folderProjectFilterId)
+    ? store.folderProjectFilterId
+    : null;
+  const visibleTasks =
+    activeFilterId != null
+      ? store.tasks.filter((item) => item.project_id === activeFilterId)
+      : store.tasks;
+  const openCount = visibleTasks.filter((item) => item.status !== 3).length;
+  const totalMinutes = visibleTasks.reduce((sum, item) => sum + (item.total_minutes || 0), 0);
+
+  const countsByProject = new Map();
+  for (const item of store.tasks) {
+    countsByProject.set(item.project_id, (countsByProject.get(item.project_id) || 0) + 1);
+  }
+
+  const pillsHtml =
+    folderProjects.length > 1
+      ? `<div class="folder-proj-strip" role="group" aria-label="${t("nav.projects")}">
+          <button type="button" class="folder-proj-pill ${activeFilterId == null ? "is-active" : ""}" data-folder-proj-filter="">
+            <span>${t("tasks.folderAllProjects")}</span>
+            <span class="folder-proj-count">${store.tasks.length}</span>
+          </button>
+          ${folderProjects
+            .map((p) => {
+              const isOn = activeFilterId === p.id;
+              const cnt = countsByProject.get(p.id) || 0;
+              return `
+                <button type="button" class="folder-proj-pill ${isOn ? "is-active" : ""}" data-folder-proj-filter="${p.id}">
+                  <i class="dot" style="background:${esc(p.color)}"></i>
+                  <span>${esc(p.name)}</span>
+                  <span class="folder-proj-count">${cnt}</span>
+                </button>
+              `;
+            })
+            .join("")}
+        </div>`
+      : `<div class="folder-proj-strip">
+          <span class="folder-proj-pill is-static">
+            <i class="dot" style="background:${esc(folderProjects[0].color)}"></i>
+            <span>${esc(folderProjects[0].name)}</span>
+          </span>
+        </div>`;
+
+  const defaultTargetProjectId = activeFilterId ?? folderProjects[0].id;
 
   container.innerHTML = `
     <div class="page-head">
-      <h1>${t("nav.mine")}</h1>
-      <div class="page-head-right">
-        <span class="m">${esc(t("tasks.mineSummary", { open: openCount, time: fmtMinutes(totalMinutes) }))}</span>
-        ${renderSortBar()}
-      </div>
+      <h1>${folderIconHtml} ${esc(folder.name)}</h1>
+      <span class="m">${esc(t("tasks.mineSummary", { open: openCount, time: fmtMinutes(totalMinutes) }))}</span>
+    </div>
+    <div class="list-toolbar">
+      ${pillsHtml}
+      ${renderSortBar()}
+    </div>
+    <div class="add add-in-folder">
+      ${
+        folderProjects.length > 1
+          ? `<select id="folder-task-proj" class="add-proj-select" aria-label="${t("tasks.folderTargetProjectAria")}">
+              ${folderProjects
+                .map(
+                  (p) =>
+                    `<option value="${p.id}" ${p.id === defaultTargetProjectId ? "selected" : ""}>${esc(p.name)}</option>`
+                )
+                .join("")}
+            </select>`
+          : ""
+      }
+      <input id="new-task-input" placeholder="${t("tasks.newTaskPlaceholder")}" aria-label="${t("tasks.newTaskPlaceholder")}" autocomplete="off" />
+      <button type="button" id="new-task-btn" class="pri">${t("common.add")}</button>
     </div>
     <div id="task-list-host"></div>
   `;
 
   bindSortBar(container);
 
+  container.querySelectorAll("[data-folder-proj-filter]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const raw = btn.dataset.folderProjFilter;
+      setFolderProjectFilter(raw ? Number(raw) : null);
+    });
+  });
+
+  const input = container.querySelector("#new-task-input");
+  const projSelect = container.querySelector("#folder-task-proj");
+  const submit = async () => {
+    const title = input.value.trim();
+    if (!title) return;
+    const targetProjectId = projSelect ? Number(projSelect.value) : folderProjects[0].id;
+    input.value = "";
+    await addTask(targetProjectId, title);
+    const nextInput = document.getElementById("new-task-input");
+    if (nextInput) nextInput.focus();
+  };
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") submit();
+  });
+  container.querySelector("#new-task-btn").addEventListener("click", submit);
+
+  renderTasksInto(
+    container,
+    container.querySelector("#task-list-host"),
+    sortTasks(visibleTasks, store.taskSort),
+    {
+      showProject: activeFilterId == null,
+      emptyText: activeFilterId == null ? t("tasks.emptyFolder") : t("tasks.emptyProject"),
+    }
+  );
+}
+
+export function renderMyTasksView(container) {
+  cleanupVirtualList();
+  const openCount = store.tasks.filter((tItem) => tItem.status !== 3).length;
+  const totalMinutes = store.tasks.reduce((sum, tItem) => sum + (tItem.total_minutes || 0), 0);
+  const scope = store.mineScope || "all";
+  const isProjectScope = typeof scope === "string" && scope.startsWith("project:");
+  const emptyText = scope !== "all" ? t("tasks.emptyMineFiltered") : t("tasks.emptyMine");
+
+  container.innerHTML = `
+    <div class="page-head">
+      <h1>${t("nav.mine")}</h1>
+      <span class="m">${esc(t("tasks.mineSummary", { open: openCount, time: fmtMinutes(totalMinutes) }))}</span>
+    </div>
+    <div class="list-toolbar">
+      ${renderScopeSelect({ idPrefix: "mine-scope", scope })}
+      ${renderSortBar()}
+    </div>
+    <div id="task-list-host"></div>
+  `;
+
+  bindScopeSelect(container, {
+    idPrefix: "mine-scope",
+    onChange: (nextScope) => setMineScope(nextScope),
+  });
+  bindSortBar(container);
+
   renderTasksInto(container, container.querySelector("#task-list-host"), sortTasks(store.tasks, store.taskSort), {
-    showProject: true,
-    emptyText: t("tasks.emptyMine"),
+    showProject: !isProjectScope,
+    emptyText,
   });
 }
