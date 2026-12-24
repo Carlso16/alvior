@@ -25,6 +25,7 @@ pub fn run() {
             app.manage(app_settings::AppSettingsState::new(initial));
             let _ = app_settings::setup_tray(handle, tray_enabled);
             let _ = app_settings::apply_shortcut(handle, shortcut_enabled, &shortcut);
+            app_settings::ensure_window_visible_fallback(handle.clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

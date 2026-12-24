@@ -301,18 +301,19 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+let mainWindowRevealed = false;
 function revealMainWindow() {
+  if (mainWindowRevealed) return;
+  mainWindowRevealed = true;
   syncTrayLocale();
-  requestAnimationFrame(() => {
-    const win = getCurrentWindow();
-    win
-      .show()
-      .then(() => {
-        syncThemeIcon(true);
-        return win.setFocus();
-      })
-      .catch(() => {});
-  });
+  const win = getCurrentWindow();
+  win
+    .show()
+    .then(() => {
+      syncThemeIcon(true);
+      return win.setFocus();
+    })
+    .catch(() => {});
 }
 
 listen("alvior:request-tray-close", () => {

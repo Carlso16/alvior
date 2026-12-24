@@ -114,6 +114,18 @@ fn persist_settings(app: &AppHandle, settings: &AppSettings) -> Result<(), Strin
     fs::write(path, data).map_err(|e| e.to_string())
 }
 
+pub fn ensure_window_visible_fallback(app: AppHandle) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1200));
+        if let Some(win) = app.get_webview_window("main") {
+            if !win.is_visible().unwrap_or(true) {
+                let _ = win.show();
+                let _ = win.set_focus();
+            }
+        }
+    });
+}
+
 pub fn open_or_focus_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.unminimize();
@@ -123,8 +135,11 @@ pub fn open_or_focus_main_window(app: &AppHandle) {
     }
 
     if let Some(cfg) = app.config().app.windows.first() {
-        if let Ok(win) = WebviewWindowBuilder::from_config(app, cfg).and_then(|b| b.build()) {
-            let _ = win.set_focus();
+        if WebviewWindowBuilder::from_config(app, cfg)
+            .and_then(|b| b.build())
+            .is_ok()
+        {
+            ensure_window_visible_fallback(app.clone());
         }
     }
 }
